@@ -53,7 +53,7 @@ class CaseFile(BaseModel):
     cases: list[Case]
 
 
-def load_cases(path: Path = CASES_FILE, agents: tuple[str, ...] = ("cost",)) -> list[Case]:
+def load_cases(path: Path = CASES_FILE, agents: tuple[str, ...] = ("cost", "iam")) -> list[Case]:
     with open(path, encoding="utf-8") as f:
         cases = CaseFile.model_validate(yaml.safe_load(f)).cases
     ids = [c.id for c in cases]
@@ -78,7 +78,7 @@ class SandboxInventory:
     sandbox_arns: set[str]      # every live resource tagged environment=sandbox
 
 
-def find_seeded(tagging: Any, ec2: Any) -> SandboxInventory:
+def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
     tagged: dict[str, dict[str, str]] = {}
     for page in tagging.get_paginator("get_resources").paginate(
             TagFilters=[{"Key": SANDBOX_TAG[0], "Values": [SANDBOX_TAG[1]]}], ResourcesPerPage=100):
@@ -106,6 +106,15 @@ def find_seeded(tagging: Any, ec2: Any) -> SandboxInventory:
             for v in page["Volumes"]:
                 created[vol_ids[v["VolumeId"]]] = v["CreateTime"]
         gone |= {a for a in vol_ids.values() if a not in created}  # deleted volumes
+
+    # IAM roles: the tagging API doesn't return them, so ask IAM (sandbox roles live in /workload/).
+    if iam is not None:
+        for page in iam.get_paginator("list_roles").paginate(PathPrefix="/workload/"):
+            for r in page["Roles"]:
+                tags = {t["Key"]: t["Value"] for t in iam.list_role_tags(RoleName=r["RoleName"]).get("Tags", [])}
+                if tags.get(SANDBOX_TAG[0]) == SANDBOX_TAG[1]:
+                    tagged[r["Arn"]] = tags
+                    created[r["Arn"]] = r["CreateDate"]
 
     live = {a: t for a, t in tagged.items() if a not in gone}
     by_case = {t[EVAL_TAG]: Seeded(arn=a, created=created.get(a)) for a, t in live.items() if EVAL_TAG in t}
@@ -264,7 +273,7 @@ def run_eval(run_id: str | None, run_first: bool) -> int:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
     session = agent_session(config.aws.region, config.aws.account_id)
-    inv = find_seeded(session.client("resourcegroupstaggingapi"), session.client("ec2"))
+    inv = find_seeded(session.client("resourcegroupstaggingapi"), session.client("ec2"), session.client("iam"))
     result = score(load_cases(), inv, run_id, load("proposals"), load("unmanaged"), load("rejected"),
                    load("skipped"))
 

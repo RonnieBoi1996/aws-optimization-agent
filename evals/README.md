@@ -1,7 +1,7 @@
 # evals/: does the agent find what it should, and only that?
 
 [cases.yaml](cases.yaml) is the ground truth for the fixtures seeded by
-[sandbox/fixtures.tf](../sandbox/fixtures.tf). Each case names a resource by its
+[sandbox/fixtures.tf](../sandbox/fixtures.tf) (cost) and [sandbox/iam.tf](../sandbox/iam.tf) (IAM). Each case names a resource by its
 `eval_case` tag, so no account IDs or resource IDs are committed.
 
 ```bash

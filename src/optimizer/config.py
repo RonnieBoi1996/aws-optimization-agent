@@ -109,6 +109,7 @@ class Config(_Strict):
     github: GithubConfig
     terraform_mcp: TerraformMcpConfig
     synthesizer: SynthesizerConfig = SynthesizerConfig()
+    agents: list[Literal["cost", "iam"]] = Field(default=["cost", "iam"], min_length=1)
 
     def resolve(self, relative: str) -> Path:
         """Turn a path from config (relative to the repo root) into an absolute path."""

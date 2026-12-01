@@ -29,7 +29,7 @@ ExistsFn = Callable[[str], bool | None]  # True / False / None = can't check thi
 CLOCK_SKEW = timedelta(minutes=10)
 
 
-def make_exists_fn(ec2: Any, s3: Any, account_id: str) -> ExistsFn:
+def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None) -> ExistsFn:
     """Existence checks using only actions on the agent role's allow-list."""
 
     def exists(arn: str) -> bool | None:
@@ -47,10 +47,16 @@ def make_exists_fn(ec2: Any, s3: Any, account_id: str) -> ExistsFn:
             if service == "s3" and resource and "/" not in resource:
                 s3.get_bucket_location(Bucket=resource)
                 return True
+            if service == "iam" and iam is not None and resource.startswith("role/"):
+                return iam.get_role(RoleName=resource.rsplit("/", 1)[1])["Role"]["Arn"] == arn
+            if service == "iam" and iam is not None and resource.startswith("policy/"):
+                iam.get_policy(PolicyArn=arn)
+                return True
         except ClientError as e:
             code = e.response["Error"]["Code"]
             if "NotFound" in code or code in ("NoSuchBucket", "InvalidVolumeID.Malformed",
-                                              "InvalidInstanceID.Malformed"):
+                                              "InvalidInstanceID.Malformed", "NoSuchEntity",
+                                              "ValidationError"):
                 return False
             raise
         return None  # a resource type this check doesn't know

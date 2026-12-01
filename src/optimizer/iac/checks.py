@@ -5,7 +5,10 @@
    proposal is about one resource, so its PR changes one resource. That also
    keeps shared blocks (for_each over a map) from dragging neighbours along,
    e.g. a do_not_touch volume that sits in the same map.
-2. No IAM: an IAM change needs its own review path (M6 + rule R2).
+2. IAM: cost changes may not touch IAM at all. IAM-agent changes may only
+   UPDATE the content of an existing policy (aws_iam_role_policy / aws_iam_policy);
+   trust policies, permissions boundaries and role paths must stay byte-identical.
+   (Every IAM proposal is also escalated to a human by rule R2.)
 3. Snapshot before delete: if the proposal needs a snapshot, an EBS volume may
    only be deleted when its code ALREADY has `final_snapshot = true` (applied in
    an earlier PR). Setting it in the same PR doesn't work: Terraform destroys
@@ -88,6 +91,27 @@ def check_no_iam(diff: str) -> list[str]:
     touched = [l for l in diff.splitlines()
                if l[:1] in "+-" and not l.startswith(("+++", "---")) and "aws_iam_" in l]
     return ["IAM resources may not be changed by cost proposals (they need the IAM review path)"] if touched else []
+
+
+IAM_AGENT_TYPES = ("aws_iam_role_policy", "aws_iam_policy")
+# Lines that must never change in an IAM-agent PR: who can assume a role, its
+# permissions ceiling, and its path (tf-apply's guards depend on /workload/).
+IAM_FROZEN_LINE = re.compile(r"^\s*(permissions_boundary|assume_role_policy|path)\s*=.*$", re.M)
+
+
+def check_iam_rules(agent: str, changes: list[PlanChange], diff: str, code_before: str, code_after: str) -> list[str]:
+    if agent != "iam":
+        return check_no_iam(diff)
+    problems = []
+    for c in changes:
+        m = ADDRESS_RE.match(c.address)
+        if not m or m.group(1) or m.group(3) not in IAM_AGENT_TYPES or c.actions != ("update",):
+            problems.append(f"`{c.address}` {'/'.join(c.actions)}: IAM changes may only update the content "
+                            f"of an existing {' or '.join(IAM_AGENT_TYPES)}")
+    frozen = lambda code: sorted(m.group(0).strip() for m in IAM_FROZEN_LINE.finditer(code))
+    if frozen(code_before) != frozen(code_after):
+        problems.append("permissions_boundary, assume_role_policy and path must not change in an IAM PR")
+    return problems
 
 
 def block_text(code: str, rtype: str, name: str) -> str | None:

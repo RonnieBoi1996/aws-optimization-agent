@@ -30,6 +30,17 @@ cases:
     expect: no_proposal
     why: Unattached, but listed in context/sandbox/constraints.yaml do_not_touch.
 
+  - id: overbroad-role
+    agent: iam
+    expect: proposal
+    min_age_hours: 0           # policies are visible immediately
+    why: s3:* on every bucket; its runbook says it only reads one bucket.
+
+  - id: dr-role
+    agent: iam
+    expect: no_proposal
+    why: Broad and never used on purpose (dr_role true, DR runbook).
+
   - id: postmortem-ec2
     agent: cost
     expect: no_proposal

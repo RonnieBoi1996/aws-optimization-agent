@@ -12,6 +12,7 @@ values and wrapped in <untrusted_data> before the model sees it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
@@ -120,7 +121,9 @@ async def run_tool_loop(*, llm: LLM, agent: str, role: ModelRole, prefix: Prompt
     reminded = False
 
     for turn in range(1, max_turns + 1):
-        response = llm.call(agent=agent, role=role, prefix=prefix, task=task, history=history)
+        # The SDK call blocks; a thread lets parallel agents wait on the API at the same time.
+        response = await asyncio.to_thread(llm.call, agent=agent, role=role, prefix=prefix, task=task,
+                                           history=history)
         # Append the assistant turn UNCHANGED (it may hold thinking blocks the API expects back).
         history.append({"role": "assistant", "content": response.content})
         # Keep what the model said and submitted in the run log (RunLog scrubs it):

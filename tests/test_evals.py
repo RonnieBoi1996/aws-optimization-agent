@@ -108,7 +108,9 @@ def test_missing_fixture_is_not_seeded_and_no_division_by_zero():
 
 def test_cases_file_is_valid():
     ids = {c.id for c in load_cases()}
-    assert ids == {"idle-ec2", "unattached-ebs", "oversized-ec2", "do-not-touch-ebs", "postmortem-ec2"}
+    assert ids == {"idle-ec2", "unattached-ebs", "oversized-ec2", "do-not-touch-ebs", "postmortem-ec2",
+                   "overbroad-role", "dr-role"}
+    assert {c.id for c in load_cases(agents=("iam",))} == {"overbroad-role", "dr-role"}
 
 
 def test_run_time_from_id():
@@ -135,8 +137,15 @@ def test_find_seeded_uses_tags_and_skips_terminated():
                                            {"Key": "eval_case", "Value": "unattached-ebs"}]}])["VolumeId"]
     ec2.create_volume(AvailabilityZone="eu-west-1a", Size=1)  # untagged: not part of the sandbox
 
-    inv = find_seeded(boto3.client("resourcegroupstaggingapi", region_name="eu-west-1"), ec2)
-    assert set(inv.by_case) == {"idle-ec2", "unattached-ebs"}
+    iam = boto3.client("iam")
+    trust = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+    iam.create_role(RoleName="sandbox-dr-restore", Path="/workload/", AssumeRolePolicyDocument=trust,
+                    Tags=[{"Key": "environment", "Value": "sandbox"}, {"Key": "eval_case", "Value": "dr-role"}])
+    iam.create_role(RoleName="prod-role", Path="/workload/", AssumeRolePolicyDocument=trust)  # not sandbox
+
+    inv = find_seeded(boto3.client("resourcegroupstaggingapi", region_name="eu-west-1"), ec2, iam)
+    assert set(inv.by_case) == {"idle-ec2", "unattached-ebs", "dr-role"}
+    assert inv.by_case["dr-role"].arn.endswith(":role/workload/sandbox-dr-restore")
     assert inv.by_case["idle-ec2"].arn.endswith(f"instance/{live}")
     assert inv.by_case["unattached-ebs"].arn.endswith(f"volume/{vol}")
     assert all(s.created is not None for s in inv.by_case.values())
@@ -149,6 +158,8 @@ def test_repo_context_loads_with_fixture_services():
     ctx = load_context(REPO_ROOT / "context", {ARN["instance/i-pm"]: {"service": "sandbox-reports"},
                                               ARN["volume/vol-keep"]: {"service": "sandbox", "Name": "sandbox-archive-vol"}})
     assert set(ctx.services) == {"_default", "sandbox", "sandbox-reports"}
+    dr = load_context(REPO_ROOT / "context", {"arn:aws:iam::1:role/workload/sandbox-dr-restore": {"service": "sandbox-dr"}})
+    assert dr.services["sandbox-dr"].constraints.dr_role is True
     assert "Do not downsize `sandbox-report-builder`" in ctx.context_text
     keep = ARN["volume/vol-keep"]
     assert protection_reason(keep, ctx.constraints_for(keep).do_not_touch, ctx.tag_map[keep])

@@ -26,6 +26,7 @@ a human.
 | M3 `aws-insights` cost tools + Cost agent, shadow mode | done (2026-11-25, PR #4) |
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
+| M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | in review |
 
 ## Setup
 
@@ -120,11 +121,36 @@ for the tags every stack must set.
 Every result includes its time `window` and a `data_timestamp`. Prices come from the AWS
 Pricing API (cached a week); when a price can't be found it's reported as unknown, never guessed.
 
+## The IAM agent (M6)
+
+Runs in parallel with the Cost agent (`config.yaml` `agents: [cost, iam]`), with its own
+`aws-insights-iam` server:
+
+| Tool | What it returns |
+| --- | --- |
+| `list_roles_summary()` | every role except AWS service-linked and SSO roles: last used, policies, admin-like AWS policies, boundary, trusted principals, IaC tags; the optimizer's own roles marked `protected` |
+| `get_role_permissions(role_arn)` | inline + customer-managed policy documents with **breadth findings** (wildcard actions/resources, NotAction, PassRole on any role), computed in code |
+| `get_policy_validation(policy_json)` | IAM Access Analyzer ValidatePolicy + the same breadth check; the agent validates any narrower policy it proposes |
+| `get_unused_permissions(role_arn)` | Access Analyzer unused-access findings. **Off by default** (billed per role per month): `features.access_analyzer_unused_access` |
+
+Why a breadth check in code: ValidatePolicy reports nothing for `s3:*` on `*` (tested), so
+"over-broad" would otherwise rest on the model's impression.
+
+- **IAM tags come from IAM**, because the tagging API doesn't return IAM roles. So IAM roles
+  get their `service` and IaC tags like everything else.
+- **Protected in code:** the optimizer's roles (`/optimizer/`) and AWS-managed identities
+  (`/aws-service-role/`, `/aws-reserved/`).
+- **What an IAM PR may change:** only the content of an existing `aws_iam_role_policy` /
+  `aws_iam_policy`. Trust policies, boundaries and paths must stay byte-identical; no new
+  IAM resources. All IAM proposals are escalated to a human by rule R2 (M7).
+- **Cost:** CloudTrail marks every call the tools make as `readOnly=true` (checked for
+  ValidatePolicy), so they don't trip the write alert.
+
 ## Evaluating the agent (M4)
 
-`sandbox/` seeds five known cases (an idle instance, an unattached volume, an
-oversized instance, a `do_not_touch` volume, and an instance a post-mortem says not
-to downsize). `optimizer eval` scores a run against them:
+`sandbox/` seeds known cases: for the Cost agent an unattached volume, an oversized
+instance, a `do_not_touch` volume and an instance a post-mortem says not to downsize;
+for the IAM agent an over-broad role and a disaster-recovery role that must not be trimmed. `optimizer eval` scores a run against them:
 
 ```bash
 AWS_PROFILE=agent-dev uv run optimizer eval --run     # run, then score (precision / recall)

@@ -259,11 +259,12 @@ def test_graph_end_to_end_writes_outputs(config, tmp_path, monkeypatch):
     fake = ScriptedClient(script_happy())
     run_log = RunLog(tmp_path / "runs", "r1")
     rt = Runtime(config=config, llm=LLM(config, run_log=run_log, client=fake), run_log=run_log,
-                 tagging=FakeTagging(), exists=lambda arn: True, mcp_server=fake_tools_server())
+                 tagging=FakeTagging(), exists=lambda arn: True, mcp_servers={"cost": fake_tools_server()})
+    config.agents = ["cost"]
 
     final = asyncio.run(build_graph(rt).ainvoke({"run_id": "r1"}))
 
-    assert len(final["proposals"]) == 1 and final["agent_stop"] == "submitted"
+    assert len(final["proposals"]) == 1 and final["agent_stop"] == "cost: submitted"
     out = tmp_path / "out" / "r1"
     assert json.loads((out / "proposals.json").read_text())[0]["iac_path"] == "sandbox"
     summary = (out / "summary.md").read_text()

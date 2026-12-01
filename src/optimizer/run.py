@@ -36,14 +36,16 @@ def execute_shadow_run(synthesize: bool = True) -> str:
     llm = LLM(config, run_log=run_log)
     rt = Runtime(config=config, llm=llm, run_log=run_log,
                  tagging=session.client("resourcegroupstaggingapi"),
-                 exists=make_exists_fn(session.client("ec2"), session.client("s3"), config.aws.account_id))
+                 exists=make_exists_fn(session.client("ec2"), session.client("s3"), config.aws.account_id,
+                                       session.client("iam")),
+                 iam=session.client("iam"))
 
     workdir = Path(tempfile.mkdtemp(prefix="optimizer-run-"))  # target repo clones; deleted below
     if synthesize:
         from optimizer.iac.synthesizer import Synthesizer
         rt.synthesizer = Synthesizer(config, llm, run_id, workdir)
 
-    run_log.event("run_start", mode="shadow", agents=["cost"], synthesize=synthesize)
+    run_log.event("run_start", mode="shadow", agents=config.agents, synthesize=synthesize)
     try:
         final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
     except Exception as e:

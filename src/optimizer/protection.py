@@ -30,6 +30,13 @@ OWN_IDENTITY_PATTERNS = (
 )
 
 
+# Identities AWS manages: service-linked roles and IAM Identity Center (SSO) roles.
+# Changing them through Terraform would break the service or your SSO login.
+AWS_MANAGED_PATTERNS = (
+    "arn:aws:iam::*:role/aws-service-role/*",
+    "arn:aws:iam::*:role/aws-reserved/*",
+)
+
 TAG_PREFIX = "tag:"
 
 
@@ -43,6 +50,9 @@ def protection_reason(arn: str, do_not_touch: list[str] | tuple[str, ...] = (),
     for pattern in OWN_IDENTITY_PATTERNS:
         if fnmatchcase(arn, pattern):
             return f"optimizer's own identity or safety net ({pattern})"
+    for pattern in AWS_MANAGED_PATTERNS:
+        if fnmatchcase(arn, pattern):
+            return f"identity managed by AWS ({pattern})"
     tags = tags or {}
     for pattern in do_not_touch:
         if pattern.startswith(TAG_PREFIX):

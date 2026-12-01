@@ -39,6 +39,9 @@ pricing_usd_per_mtok:
     cache_write_5m: 2.50       # 1.25x input
     cache_read: 0.10
 
+# Agents that run (in parallel) on every `optimizer run`.
+agents: [cost, iam]
+
 guardrails:
   max_agent_turns: 10          # max model calls in one agent's tool loop
   run_token_budget: 2000000    # all tokens (input + cache + output) across one run

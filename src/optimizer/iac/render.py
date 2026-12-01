@@ -45,7 +45,7 @@ def pr_body(proposal: dict, run_id: str, stack: str, repo: str, plan_changes: li
                for e in p["evidence"]]
     scope = [f"- `{c['address']}`: {', '.join(sorted(c['actions']))}" for c in plan_changes]
     lines = [
-        "Opened by the AWS optimizer (Cost agent). **A human must review and merge this.** "
+        f"Opened by the AWS optimizer ({p.get('agent', 'cost')} agent). **A human must review and merge this.** "
         "The pipeline below checks that the plan touches only what's listed under *Plan scope*.",
         "",
         "## Change", "", p["change_summary"], "",
@@ -54,6 +54,8 @@ def pr_body(proposal: dict, run_id: str, stack: str, repo: str, plan_changes: li
         "## Evidence", "", "| Metric | Value | Window | Source |", "| --- | --- | --- | --- |", *ev_rows, "",
         "## Impact and risk", "",
         f"- **Cost:** {_money(impact['monthly_cost_delta_usd'])} (estimate)",
+        *([f"- **Permissions removed:** {', '.join(f'`{x}`' for x in impact['permissions_removed'])}"]
+          if impact.get("permissions_removed") else []),
         f"- **Risk:** {p['risk_level']} · **Reversible:** {'yes' if p['reversible'] else 'no'}"
         + (" · **Snapshot first:** yes" if p["requires_snapshot"] else ""),
         f"- **Affects availability:** {'yes' if p['affects_availability'] else 'no'}: {p['affects_availability_reason']}",
