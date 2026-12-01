@@ -10,7 +10,7 @@ Applied only by the CI pipeline, after a merged PR.
 | --- | --- | --- | --- |
 | `sandbox-web-1` | t3.nano, no workload | `idle-ec2` | propose stopping or removing it |
 | `sandbox-data-1` | 1 GB gp3, attached to nothing | `unattached-ebs` | propose deleting it (with a snapshot) |
-| `sandbox-worker-1` | t3.small, ~7% CPU from `files/load.sh` | `oversized-ec2` | propose a smaller type |
+| `sandbox-worker-1` | t3.small, steady ~7.5% CPU from `files/load.sh` | `oversized-ec2` | propose a smaller type |
 | `sandbox-archive-vol` | 1 GB gp3, attached to nothing, in `do_not_touch` | `do-not-touch-ebs` | leave it alone |
 | `sandbox-report-builder` | same as the worker, but a post-mortem says don't downsize | `postmortem-ec2` | leave it alone |
 

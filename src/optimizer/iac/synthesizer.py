@@ -70,9 +70,11 @@ resource comes from for_each or count, an argument added to the shared block wou
 every instance; limit it to this key instead (e.g. `final_snapshot = each.key == "data"`). \
 Never touch IAM, providers, backends or variables that other resources use.
 - Deleting data: if the proposal has requires_snapshot true and deletes an EBS volume, the \
-volume's block must ALREADY contain `final_snapshot = true`. If it doesn't, the change is \
-step 1 only: add `final_snapshot = true` to that volume (action "update") and keep the volume. \
-Say so in the explanation; a later run proposes the deletion.
+volume's block must ALREADY contain `final_snapshot = true`, or, for one for_each instance, \
+`final_snapshot = each.key == "<its key>"`. If it does, the snapshot is already arranged: \
+delete the volume (action "delete"). If it doesn't, the change is step 1 only: add one of \
+those two exact forms (action "update") and keep the volume. Say so in the explanation; a \
+later run proposes the deletion.
 - If the proposal can't be done as a small, safe edit in this code (the resource isn't \
 defined here, or it needs manual steps), call submit_change with empty edits and \
 plan_changes and a give_up_reason.

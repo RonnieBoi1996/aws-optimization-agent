@@ -177,6 +177,28 @@ def test_snapshot_rule_needs_final_snapshot_already_in_code():
     assert "tags" in checks.block_text(VOL_TF, "aws_ebs_volume", "a")      # nested braces handled
 
 
+FOR_EACH_TF = '''resource "aws_ebs_volume" "fixture" {
+  for_each = local.volumes
+  size     = 1
+  # Snapshot before deletion, only for the "data" volume.
+  final_snapshot = each.key == "data"
+}
+'''
+
+
+@pytest.mark.parametrize("key,ok", [("data", True), ("archive", False)])
+def test_snapshot_rule_understands_per_key_form(key, ok):
+    """The form PR #8 actually merged; the first version of the check missed it."""
+    c = checks.parse_plan_changes([{"address": f'aws_ebs_volume.fixture["{key}"]', "actions": ["delete"]}])
+    assert (checks.check_snapshot_rule(c, True, FOR_EACH_TF) == []) is ok
+
+
+def test_snapshot_rule_rejects_other_expressions():
+    tf = FOR_EACH_TF.replace('each.key == "data"', "each.value.final_snapshot")
+    c = checks.parse_plan_changes([{"address": 'aws_ebs_volume.fixture["data"]', "actions": ["delete"]}])
+    assert checks.check_snapshot_rule(c, True, tf)  # can't be evaluated by code -> not trusted
+
+
 @needs_tf
 def test_check_change_runs_fmt_and_validate(repo, tmp_path):
     cache = tmp_path / "plugins"

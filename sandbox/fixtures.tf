@@ -29,7 +29,7 @@ locals {
   instances = {
     # Case idle-ec2: no workload at all. Should be found by get_idle_ec2.
     web = { name = "sandbox-web-1", type = "t3.nano", case = "idle-ec2", service = "sandbox", load = false }
-    # Case oversized-ec2: light steady load on a bigger-than-needed type.
+    # Case oversized-ec2: light, steady load (~7.5% CPU, no spikes) on a bigger-than-needed type.
     # Should be found by get_rightsizing_recommendations (Compute Optimizer).
     worker = { name = "sandbox-worker-1", type = "t3.small", case = "oversized-ec2", service = "sandbox", load = true }
     # Case postmortem-ec2: same shape as the worker, but its service's docs hold
@@ -56,6 +56,9 @@ resource "aws_instance" "fixture" {
   associate_public_ip_address = false
   ebs_optimized               = true
   user_data                   = each.value.load ? file("${path.module}/files/load.sh") : null
+  # A new load script means a new instance: fresh CloudWatch history, so old
+  # peaks don't linger in Compute Optimizer's 14-day lookback.
+  user_data_replace_on_change = true
 
   # "standard" = no surprise charges: a burstable instance that runs out of CPU
   # credits slows down instead of billing for extra CPU ("unlimited", the default).
