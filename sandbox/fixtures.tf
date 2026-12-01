@@ -27,8 +27,8 @@ data "aws_ami" "al2023" {
 
 locals {
   instances = {
-    # Case idle-ec2: no workload at all. Should be found by get_idle_ec2.
-    web = { name = "sandbox-web-1", type = "t3.nano", case = "idle-ec2", service = "sandbox", load = false }
+    # Case idle-ec2 (sandbox-web-1, t3.nano, no workload) was removed on 2026-12-01
+    # after it passed the eval, to save cost. Re-add it to re-test idle detection.
     # Case oversized-ec2: light, steady load (~7.5% CPU, no spikes) on a bigger-than-needed type.
     # Should be found by get_rightsizing_recommendations (Compute Optimizer).
     worker = { name = "sandbox-worker-1", type = "t3.small", case = "oversized-ec2", service = "sandbox", load = true }
