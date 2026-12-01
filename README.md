@@ -25,7 +25,7 @@ a human.
 | M2 Terraform PR + apply pipeline (`.github/`, `ci/`, `pipelines/`, `sandbox/`) | done (first CI apply 2026-11-25, PR #2) |
 | M3 `aws-insights` cost tools + Cost agent, shadow mode | done (2026-11-25, PR #4) |
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); full eval due ~2026-11-28 |
-| M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | in review |
+| M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied by CI) |
 
 ## Setup
 
