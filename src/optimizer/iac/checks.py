@@ -104,6 +104,22 @@ def block_text(code: str, rtype: str, name: str) -> str | None:
     return code[m.start():]
 
 
+def final_snapshot_set(block: str, key: str | None) -> bool:
+    """Does this volume block already snapshot on delete, for this for_each key?
+
+    Only two forms are recognised, because code can't evaluate arbitrary HCL:
+      final_snapshot = true
+      final_snapshot = each.key == "<key>"     (one instance of a for_each)
+    Anything else counts as "not set", and the synthesizer is told to use one of these.
+    """
+    if re.search(r"^\s*final_snapshot\s*=\s*true\s*(#.*|//.*)?$", block, re.M):
+        return True
+    if key is not None:
+        pat = rf'^\s*final_snapshot\s*=\s*each\.key\s*==\s*"{re.escape(key)}"\s*(#.*|//.*)?$'
+        return bool(re.search(pat, block, re.M))
+    return False
+
+
 def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code_before: str) -> list[str]:
     if not requires_snapshot:
         return []
@@ -113,11 +129,13 @@ def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code
         if not m or m.group(3) != "aws_ebs_volume" or not ({"delete", "replace"} & set(c.actions)):
             continue
         block = block_text(code_before, "aws_ebs_volume", m.group(4)) or ""
-        if not re.search(r"^\s*final_snapshot\s*=\s*true\b", block, re.M):
+        key = m.group(5)[2:-2] if m.group(5) and m.group(5).startswith('["') else None
+        if not final_snapshot_set(block, key):
             problems.append(
                 f"`{c.address}` is deleted but the proposal requires a snapshot, and the current code "
                 "doesn't set `final_snapshot = true` on it. Do step 1 only: set `final_snapshot = true` "
-                "(plan action: update) and leave the volume in place; it can be removed in a later PR.")
+                "(plan action: update) and leave the volume in place; it can be removed in a later PR. "
+                'For one for_each instance write exactly `final_snapshot = each.key == "<key>"`.')
     return problems
 
 

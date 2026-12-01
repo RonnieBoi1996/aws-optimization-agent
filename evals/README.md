@@ -45,9 +45,10 @@ of the same data. Each miss shows the agent's own reason (from its `skipped` lis
 so you can tell a bad judgement from a missing fact.
 - `oversized-ec2` needs Compute Optimizer: ~30 h of metrics, then a daily refresh, so ~48 h.
 
-Compute Optimizer is a black box. If it decides the worker is "Optimized" (it
-might, for a burstable instance), that case shows up as a miss. The agent isn't
-at fault there; the fix would be a heavier fixture.
+Compute Optimizer sizes for **peak** CPU. The first fixture load (one core at 100%
+for 8 minutes an hour) peaked at ~50% and was judged "Optimized" (eval of
+2026-12-01: a miss that wasn't the agent's fault). The load is now steady at ~7.5%
+with no spikes, and changing it replaces the instance so old peaks don't linger.
 
 The post-mortem in `context/sandbox-reports/docs/` is a fixture too: it describes
 an incident that didn't happen, written so the agent has a documented reason not

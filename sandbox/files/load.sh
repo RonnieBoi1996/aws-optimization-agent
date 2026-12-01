@@ -1,34 +1,28 @@
 #!/bin/bash
 # Synthetic load for the sandbox "lightly used" instances (M4 eval fixtures).
 #
-# Runs one CPU-bound process for 8 minutes every hour. On a 2-vCPU instance
-# that's about 7% average CPU: above the idle threshold (5%), so the instance
-# isn't "idle", but far below what a t3.small is sized for, so Compute
-# Optimizer should call it over-provisioned. Needs no network or packages.
+# A steady, light load with no spikes: one process busy ~15% of each second
+# on one vCPU, i.e. ~7.5% of a 2-vCPU instance, around the clock.
+# - Above the idle threshold (5% average), so the instance isn't "idle".
+# - Peak stays near the average. Compute Optimizer sizes for PEAK CPU, so the
+#   first version (100% of one core for 8 min/hour) peaked at ~50% and was
+#   judged "Optimized"; a flat 7.5% should read as over-provisioned.
+# Needs no network or packages.
 set -euo pipefail
 
 cat > /etc/systemd/system/sandbox-load.service <<'UNIT'
 [Unit]
-Description=Optimizer sandbox synthetic CPU load
+Description=Optimizer sandbox synthetic CPU load (steady ~15% of one core)
 
 [Service]
-Type=oneshot
-ExecStart=/usr/bin/timeout 480 /usr/bin/sha256sum /dev/zero
-# timeout exits with 124 when it stops the command; that's the normal case here.
-SuccessExitStatus=124
-UNIT
-
-cat > /etc/systemd/system/sandbox-load.timer <<'UNIT'
-[Unit]
-Description=Run sandbox-load every hour
-
-[Timer]
-OnCalendar=hourly
-Persistent=true
+# timeout stops sha256sum after 0.15 s (exit 124, expected); then rest 0.85 s.
+ExecStart=/bin/bash -c 'while true; do timeout 0.15 sha256sum /dev/zero || true; sleep 0.85; done'
+Restart=always
+Nice=10
 
 [Install]
-WantedBy=timers.target
+WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now sandbox-load.timer
+systemctl enable --now sandbox-load.service
