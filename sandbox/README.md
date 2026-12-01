@@ -8,7 +8,7 @@ Applied only by the CI pipeline, after a merged PR.
 
 | Name | What | Eval case | The agent should |
 | --- | --- | --- | --- |
-| `sandbox-web-1` | t3.nano, no workload | `idle-ec2` | propose stopping or removing it |
+| ~~`sandbox-web-1`~~ | t3.nano, no workload (removed 2026-12-01 after passing) | `idle-ec2` | propose stopping or removing it |
 | `sandbox-data-1` | 1 GB gp3, attached to nothing | `unattached-ebs` | propose deleting it (with a snapshot) |
 | `sandbox-worker-1` | t3.small, steady ~7.5% CPU from `files/load.sh` | `oversized-ec2` | propose a smaller type |
 | `sandbox-archive-vol` | 1 GB gp3, attached to nothing, in `do_not_touch` | `do-not-touch-ebs` | leave it alone |
@@ -23,13 +23,12 @@ with no rules: nothing reaches them and they reach nothing.
 
 ## Cost
 
-About **$1.30/day** while the fixtures exist (eu-west-1 on-demand):
+About **$1.15/day** while the two t3.small fixtures exist (eu-west-1 on-demand):
 
 | Item | $/hour | $/day |
 | --- | --- | --- |
-| t3.nano | 0.0057 | 0.14 |
 | 2 × t3.small | 0.0456 | 1.09 |
-| 26 GB gp3 (3 × 8 GB roots + 2 × 1 GB) | | 0.08 |
+| 18 GB gp3 (2 × 8 GB roots + 2 × 1 GB) | | 0.05 |
 
 VPC, subnet and security groups are free. The instances use `standard` CPU
 credits, so they can't run up surprise burst charges. One eval cycle takes ~2
