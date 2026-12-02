@@ -31,7 +31,8 @@ a human.
 | M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
 | M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live check: cold-start metric filter and latency tools verified on the sandbox Lambda) |
 | M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | done (2026-12-02, PR #18; first scheduled run passed) |
-| Monitoring: Grafana + Postgres + Tempo (local), timings, traces, P99 per service | in review |
+| Monitoring: Grafana + Postgres + Tempo (local), timings, traces, P99 per service | in review (PR #19) |
+| Decision memory: ledger + rule R0 (don't re-propose what you already decided) | in review |
 
 ## Setup
 
@@ -126,6 +127,37 @@ for the tags every stack must set.
 Every result includes its time `window` and a `data_timestamp`. Prices come from the AWS
 Pricing API (cached a week); when a price can't be found it's reported as unknown, never guessed.
 
+## Decision memory (rule R0)
+
+Once you've decided something, the agents shouldn't ask again. Example: the Cost and
+Latency agents conflict on a Lambda, you pick the cost change; next week the Latency
+agent must not propose its memory increase again.
+
+- **The ledger** is one JSON object in S3 (`infra/ledger.tf`). Nobody types it: `optimizer
+  ledger sync` compiles it from your gate answers (the `human_decision` events) and the
+  agent PRs' outcomes on GitHub, and runs on its own after every `run`, `resume` and
+  `fetch-runs`.
+- **Rule R0** (before R1) drops a proposal for the same resource and `change_kind` (a fixed
+  list: delete, stop, resize_down, resize_up, narrow_permissions, storage_class, other) that
+  you rejected in the last 90 days, snoozed in the last 7, or that's in an open PR. It comes
+  back early if the evidence moved a lot (saving 2x, or P99 30% worse), with a "decided
+  before" note in the brief. Tune it in `config.yaml` under `ledger`.
+- **Agents see it too**, as "Recent decisions" in their context, so they don't spend tokens
+  re-proposing. R0 is the guarantee; the context just saves money.
+- **Why a ledger, not RAG:** this is an exact lookup, and the answer must be the same every
+  time. Similarity search is fuzzy, and arbitration here is deterministic code.
+
+**Security.** Only the new `optimizer-ledger-writer` role can write the object (bucket
+policy), and only your SSO login can assume it. The agent role gets read access to that one
+object; every other object read stays denied. The ledger holds structured fields only (no
+model text, no notes) and still reaches the agents as untrusted data. A bad ledger can only
+*hide* proposals, never approve or add any; the bucket is versioned, so it can be rolled back.
+
+```bash
+uv run optimizer ledger show     # what's remembered right now
+uv run optimizer ledger sync     # sync now (normally automatic)
+```
+
 ## Monitoring
 
 ```bash
@@ -212,6 +244,7 @@ No model decides. First match wins, and the rule ID is logged with every decisio
 
 | Rule | When | Outcome |
 | --- | --- | --- |
+| R0 Decided | you already rejected / snoozed it, or it's in an agent PR (the decision ledger) | drop |
 | R1 Protected | `do_not_touch`, or the optimizer's own roles and alerts | drop |
 | R2 Sensitive | touches IAM, or not reversible | ask you |
 | R3 Security | two proposals conflict and exactly one weakens security | that one is dropped |

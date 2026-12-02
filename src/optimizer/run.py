@@ -46,6 +46,10 @@ def _runtime(config: Config, run_id: str, synthesize: bool, gate: bool, workdir:
     from optimizer.insights.latency_server import clients_from_session
     latency = clients_from_session(session, config.aws.region)
     rt.measure_p99 = lambda service: latency_tools.get_p99_by_service(latency, service, days=1)
+    if config.ledger.enabled:
+        from optimizer import ledger
+        s3 = session.client("s3")  # as the agent: may read the ledger object and nothing else
+        rt.load_ledger = lambda: ledger.read(s3, ledger.bucket_name(config))
     if synthesize:
         from optimizer.iac.synthesizer import Synthesizer
         rt.synthesizer = Synthesizer(config, rt.llm, run_id, workdir)
@@ -150,7 +154,7 @@ def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = Fal
     _finish(config, rt, run_id, final, _waiting(config, run_id, db))
     if final is not None and open_prs:
         _open_prs(config, run_id, final)
-    auto_ingest(config)  # refresh the dashboards, if monitoring is running
+    _after_run(config)
     return run_id
 
 
@@ -170,7 +174,7 @@ def resume_run(run_id: str) -> int:
     _finish(config, rt, run_id, final, _waiting(config, run_id, db))
     if final is not None and options.get("open_prs"):
         _open_prs(config, run_id, final)
-    auto_ingest(config)
+    _after_run(config)
     return 0
 
 
@@ -194,6 +198,14 @@ def _saved_options(run_id: str, db: Path) -> dict:
 
 def _waiting(config: Config, run_id: str, db: Path) -> int:
     return len(_read_state(run_id, db).get("escalations", []))
+
+
+def _after_run(config: Config) -> None:
+    """Housekeeping that must never fail a run: remember decisions, refresh dashboards."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":  # CI has no writer credentials, by design
+        from optimizer.ledger import auto_sync
+        auto_sync(config)
+    auto_ingest(config)
 
 
 def open_pr(run_id: str, proposal_id: str) -> int:

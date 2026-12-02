@@ -59,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
     mon.add_argument("action", choices=["up", "down", "status"])
     ing = sub.add_parser("ingest", help="Load runs/*.jsonl into the monitoring DB (also automatic after runs)")
     ing.add_argument("--github", action="store_true", help="Also: the agent's PRs (merged, applied, CI steps)")
+    led = sub.add_parser("ledger", help="Decision memory (rule R0): show it, or sync it now")
+    led.add_argument("action", choices=["show", "sync"])
     sub.add_parser("keygen", help="Create the key that opens scheduled runs' results; prints the public key")
     sl = sub.add_parser("seal", help="(CI) Encrypt runs/ and out/ with the public key in $RESULTS_PUBLIC_KEY")
     sl.add_argument("--out", required=True)
@@ -94,6 +96,18 @@ def main(argv: list[str] | None = None) -> int:
                 return run_monitoring(args.action, cfg)
             print(f"Ingested: {ingest(cfg, github=args.github)}")
             return 0
+        if args.command == "ledger":
+            from optimizer import ledger
+            from optimizer.config import load_config
+            cfg = load_config()
+            if args.action == "sync":
+                print(f"Ledger synced: {ledger.sync(cfg)} entries "
+                      f"(s3://{ledger.bucket_name(cfg)}/{ledger.LEDGER_KEY})")
+                return 0
+            entries = ledger.build(cfg.resolve(cfg.paths.runs_dir), ledger.github_prs(cfg))
+            print(ledger.prompt_text(entries, datetime.now(timezone.utc), cfg.ledger)
+                  or "Nothing decided yet (or everything has expired).")
+            return 0
         if args.command == "keygen":
             from optimizer.seal import DEFAULT_KEY, keygen
             pub = keygen()
@@ -125,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
             cfg = load_config()
             got = fetch_runs(f"{cfg.github.owner}/aws-optimization-agent", REPO_ROOT, args.limit)
             print(f"Opened {len(got)} scheduled run(s) into runs/ and out/" + (f": {got}" if got else ""))
+            from optimizer.ledger import auto_sync
             from optimizer.monitoring import auto_ingest
+            auto_sync(cfg)
             auto_ingest(cfg)
             return 0
         if args.command == "pr":

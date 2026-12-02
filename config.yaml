@@ -84,6 +84,17 @@ synthesizer:
   max_proposals_per_run: 5   # Terraform changes written per run (one Sonnet loop each)
   max_turns: 8               # per proposal, including retries after failed checks
 
+# Decision memory (rule R0): don't re-propose what was already decided.
+# The ledger is compiled by `optimizer ledger sync` (automatic after runs) from your
+# gate answers and the agent PRs' outcomes; see src/optimizer/ledger.py.
+ledger:
+  enabled: true
+  suppress_days: 90          # a suggestion you rejected stays dropped this long...
+  snooze_days: 7             # ...one you snoozed, this long...
+  cost_change_ratio: 2.0     # ...unless its saving has grown 2x since...
+  p99_worse_fraction: 0.3    # ...or the P99 it fixes got 30% worse
+  writer_profile: optimizer-ledger-writer   # AWS profile that may write the ledger (only it can)
+
 paths:
   runs_dir: runs        # runs/<run_id>.jsonl
   out_dir: out          # dry-run outputs

@@ -4,6 +4,8 @@ Priority: security > availability > cost >= latency.
 
 Rules, first match wins, and every decision records its rule ID:
 
+  R0 Decided        you already rejected/snoozed it, or it's in a PR (ledger.py) -> drop
+                    (comes back after suppress_days, or early if the evidence moved a lot)
   R1 Protected      do_not_touch, or the optimizer's own identity       -> drop
   R2 Sensitive      touches IAM, or not reversible                      -> escalate
   R3 Security       conflicting pair, exactly one weakens security      -> that one is dropped,
@@ -36,9 +38,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from typing import Literal
 
-from optimizer.config import Thresholds
+from optimizer import ledger
+from optimizer.config import LedgerConfig, Thresholds
 from optimizer.protection import protection_reason
 from optimizer.schemas import Proposal, ServiceConstraints
 
@@ -67,6 +71,7 @@ class Decision:
     recommendation_reason: str
     conflict_with: list[str] = field(default_factory=list)
     doc_refs: list[str] = field(default_factory=list)   # "context/<svc>/docs/x.md:12" (R5)
+    history: str = ""                                   # decided before, but back (R0 didn't drop it)
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -93,6 +98,9 @@ class RuleContext:
     docs: dict[str, str]                         # "context/<svc>/docs/x.md" -> text (every service)
     tag_map: dict[str, dict[str, str]]
     defaults: Thresholds
+    ledger: list = field(default_factory=list)          # ledger.Entry, for R0
+    ledger_cfg: LedgerConfig = field(default_factory=LedgerConfig)
+    now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def constraints_for(self, p: Proposal) -> ServiceConstraints:
         return self.constraints.get(p.service) or self.constraints["_default"]
@@ -277,9 +285,13 @@ def evaluate(p: Proposal, rc: RuleContext) -> Decision:
     """R1, R2, R4-R8 for one proposal (R3 needs a pair; see decide_all)."""
     rec, rec_why = recommend(p, rc)
 
-    def d(rule: str, outcome: Outcome, reason: str, refs: list[str] | None = None) -> Decision:
-        return Decision(p.id, rule, outcome, reason, rec, rec_why, doc_refs=refs or [])
+    drop_why, history = ledger.match(p, rc.ledger, rc.ledger_cfg, rc.now) if rc.ledger else (None, "")
 
+    def d(rule: str, outcome: Outcome, reason: str, refs: list[str] | None = None) -> Decision:
+        return Decision(p.id, rule, outcome, reason, rec, rec_why, doc_refs=refs or [], history=history)
+
+    if drop_why:
+        return d("R0", "drop", f"already decided: {drop_why}")
     if r := r1_protected(p, rc):
         return d("R1", *r)
     if r := r2_sensitive(p):

@@ -74,6 +74,8 @@ def _proposal_text(label: str, p: dict, decision: dict) -> list[str]:
         lines.append(f"    - {e['metric']}: {val}  [{str(e['window_start'])[:10]} -> {str(e['window_end'])[:10]}, "
                      f"{e['source_tool']}]")
     lines.append(f"  Rule:         {decision['rule']} -> {decision['outcome']}: {decision['reason']}")
+    if decision.get("history"):
+        lines.append(f"  Decided before: {decision['history']}")
     for ref in decision.get("doc_refs", [])[:5]:
         lines.append(f"                see {ref}")
     return lines

@@ -46,7 +46,7 @@ def fake_tools_server() -> MCPServer:
 
 def proposal(arn=VOL, **over):
     p = {
-        "resource_arn": arn, "category": "cost",
+        "resource_arn": arn, "category": "cost", "change_kind": "delete",
         "change_summary": "Snapshot then delete the unattached 10 GB gp3 volume",
         "rationale": "The volume has been unattached; it costs money and serves nothing.",
         "evidence": [{"metric": "est_monthly_cost_usd", "value": 0.88, "unit": "USD/month",

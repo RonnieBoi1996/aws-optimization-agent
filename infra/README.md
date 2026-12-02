@@ -19,6 +19,7 @@ to this stack's state, so it can't widen its own permissions.
 | CloudTrail trail + bucket | Multi-region management events. EventBridge needs an active trail. Logs expire after 90 days |
 | EventBridge → SNS, in eu-west-1 **and** us-east-1 | Emails you when `optimizer-agent-read`, `tf-plan` or `view-only` makes any write call (even a denied one). IAM/STS events arrive in us-east-1 |
 | Compute Optimizer opt-in | Free tier. The Cost agent reads its recommendations |
+| S3 bucket `optimizer-ledger-<account>-eu-west-1` + role `optimizer-ledger-writer` | Decision memory (rule R0): one JSON object compiled by `optimizer ledger sync`. Only the writer role can write it (bucket policy), only your SSO admin role can assume the writer, and `optimizer-agent-read` may read that one object and no other |
 
 Expected cost: roughly $0/month. The first trail's management events are free;
 you pay only cents for S3 storage. EventBridge rules for AWS events, SNS email
@@ -103,6 +104,11 @@ AWS_PROFILE=agent-dev aws s3api list-buckets --query 'Buckets[].Name'
 
 # Denied: reading data, even the state file
 AWS_PROFILE=agent-dev aws s3 cp s3://$(terraform output -raw state_bucket_name)/infra/terraform.tfstate -
+
+# Allowed: the ONE object the agent may read (after the first `optimizer ledger sync`)
+AWS_PROFILE=agent-dev aws s3 cp s3://$(terraform output -json ledger | jq -r .bucket)/ledger/ledger.json -
+# Denied: any other object in that bucket, and writing the ledger as the agent
+echo x | AWS_PROFILE=agent-dev aws s3 cp - s3://$(terraform output -json ledger | jq -r .bucket)/ledger/ledger.json
 
 # Denied AND alerted: write attempts. Expect an email within a few minutes for each.
 AWS_PROFILE=agent-dev aws sns create-topic --name optimizer-detection-test          # eu-west-1 alert

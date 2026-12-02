@@ -17,10 +17,10 @@ T = Thresholds(max_p99_increase_ms=10, max_sla_headroom_fraction=0.25, max_laten
 
 
 def prop(pid="p1", arn=VOL, *, agent="cost", category="cost", saving=-5.0, p99=None, cur=None,
-         affects=False, weakens=False, reversible=True, service="app", perms=()):
+         affects=False, weakens=False, reversible=True, service="app", perms=(), kind="other"):
     return Proposal(
         id=pid, agent=agent, run_id="r", service=service, iac_repo="repo", iac_path="stack",
-        resource_arn=arn, category=category, change_summary="Change the thing please",
+        resource_arn=arn, category=category, change_kind=kind, change_summary="Change the thing please",
         rationale="Because the numbers say so.",
         evidence=[{"metric": "m", "value": 1, "window_start": "2026-11-01T00:00:00Z",
                    "window_end": "2026-11-02T00:00:00Z", "data_timestamp": "2026-11-02T00:00:00Z",

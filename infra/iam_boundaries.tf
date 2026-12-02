@@ -29,8 +29,16 @@ data "aws_iam_policy_document" "agent_boundary" {
   statement {
     sid       = "DenyDataPlaneReads"
     effect    = "Deny"
-    actions   = local.data_plane_read_actions
+    actions   = local.data_plane_reads_except_get_object
     resources = ["*"]
+  }
+
+  # Object reads: denied everywhere except the decision ledger object (ledger.tf).
+  statement {
+    sid           = "DenyObjectReadsExceptLedger"
+    effect        = "Deny"
+    actions       = ["s3:GetObject", "s3:GetObjectVersion"]
+    not_resources = [local.ledger_object_arn]
   }
 }
 

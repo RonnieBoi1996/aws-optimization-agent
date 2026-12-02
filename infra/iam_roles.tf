@@ -87,12 +87,20 @@ data "aws_iam_policy_document" "agent_read" {
     resources = ["*"]
   }
 
+  # The one object the agent may read: the decision ledger (ledger.tf, rule R0).
+  statement {
+    sid       = "ReadTheDecisionLedger"
+    actions   = ["s3:GetObject"]
+    resources = [local.ledger_object_arn]
+  }
+
   # Layer 2a: deny everything NOT on the allow-list. This covers all IAM and
   # resource writes, even if someone attaches a broad policy to this role later.
+  # (s3:GetObject is exempt here only so 2c can limit it to the ledger object.)
   statement {
     sid         = "DenyEverythingElse"
     effect      = "Deny"
-    not_actions = local.agent_allowed_actions
+    not_actions = concat(local.agent_allowed_actions, ["s3:GetObject"])
     resources   = ["*"]
   }
 
@@ -101,8 +109,16 @@ data "aws_iam_policy_document" "agent_read" {
   statement {
     sid       = "DenyDataPlaneReads"
     effect    = "Deny"
-    actions   = local.data_plane_read_actions
+    actions   = local.data_plane_reads_except_get_object
     resources = ["*"]
+  }
+
+  # Layer 2c: object reads, denied everywhere except the ledger object.
+  statement {
+    sid           = "DenyObjectReadsExceptLedger"
+    effect        = "Deny"
+    actions       = ["s3:GetObject", "s3:GetObjectVersion"]
+    not_resources = [local.ledger_object_arn]
   }
 }
 

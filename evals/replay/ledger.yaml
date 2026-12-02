@@ -1,0 +1,44 @@
+# Decision memory (rule R0), on the latency scenario's account. The ledger says:
+#   - you rejected the checkout memory increase 10 days ago (you picked the cost side),
+#     and the evidence is the same now -> it must NOT come back;
+#   - you rejected the batch-worker memory saving 120 days ago -> that's past
+#     suppress_days (90), so it comes back, and R6 approves it again.
+version: 1
+extends: latency
+id: ledger
+description: A rejection 10 days ago is remembered (R0); one 120 days ago has expired.
+
+ledger:
+  - resource_arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler
+    change_kind: resize_up
+    decision: rejected
+    decided_at: "{{now-10d}}"
+    proposal_id: latency-20261122T061700Z-aaaaaa-001
+    agent: latency
+    monthly_cost_delta_usd: 0.6
+    current_p99_ms: 1590.0
+  - resource_arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker
+    change_kind: resize_down
+    decision: rejected
+    decided_at: "{{now-120d}}"
+    proposal_id: cost-20260804T061700Z-bbbbbb-001
+    agent: cost
+    monthly_cost_delta_usd: -0.21
+    current_p99_ms: 900.4
+
+cases:
+  - id: slow-cold-starts
+    agent: latency
+    expect: no_proposal
+    expect_rule: R0
+    why: "Rejected 10 days ago with the same evidence: the agent should skip it, or R0 drops it."
+  - id: oversized-lambda
+    agent: cost
+    expect: proposal
+    expect_rule: R6
+    expect_outcome: approve
+    why: "Rejected 120 days ago: past the 90-day suppression, so it's proposed and approved again."
+  - id: healthy-lambda
+    agent: latency
+    expect: no_proposal
+    why: "Unchanged: well within its SLA."

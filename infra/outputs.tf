@@ -50,3 +50,24 @@ output "aws_config_profiles" {
     region         = ${var.region}
   EOT
 }
+
+output "ledger" {
+  description = "Decision ledger (rule R0): bucket, object key and the only role that writes it."
+  value = {
+    bucket     = aws_s3_bucket.ledger.bucket
+    key        = local.ledger_object_key
+    writer_arn = aws_iam_role.ledger_writer.arn
+  }
+}
+
+# Only the ledger writer's profile, to append once after applying ledger.tf:
+# `terraform output -raw ledger_writer_profile >> ~/.aws/config`
+output "ledger_writer_profile" {
+  value = <<-EOT
+
+    [profile optimizer-ledger-writer]
+    source_profile = AdministratorAccess-${local.account_id}
+    role_arn       = ${aws_iam_role.ledger_writer.arn}
+    region         = ${var.region}
+  EOT
+}
