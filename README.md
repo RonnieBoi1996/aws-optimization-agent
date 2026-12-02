@@ -26,7 +26,7 @@ a human.
 | M3 `aws-insights` cost tools + Cost agent, shadow mode | done (2026-11-25, PR #4) |
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
-| M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | in review |
+| M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
 
 ## Setup
 
