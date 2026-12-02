@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import datetime, timezone
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,6 +45,23 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--gate", action="store_true",
                     help="With --replay: answer the escalations yourself (try the human gate without AWS)")
 
+    rep = sub.add_parser("report", help="The section-10 metrics over recent runs (runs/*.jsonl)")
+    rep.add_argument("--days", type=int, default=30)
+    rep.add_argument("--github", action="store_true", help="Also: CI outcomes of the agent's PRs (uses gh)")
+    rep.add_argument("--cloudtrail", action="store_true",
+                     help="Also: write calls by the agent role (run as AWS_PROFILE=view-only)")
+    rep.add_argument("--include-replay", action="store_true", help="Count replay evals too")
+    aud = sub.add_parser("audit-writes", help="CloudTrail: write calls by optimizer-agent-read (must be 0)")
+    aud.add_argument("--days", type=int, default=7)
+    aud.add_argument("--since", type=lambda v: datetime.fromisoformat(v).astimezone(timezone.utc),
+                     help="Ignore events before this time (ISO, e.g. 2026-11-26T00:00:00Z)")
+    sub.add_parser("keygen", help="Create the key that opens scheduled runs' results; prints the public key")
+    sl = sub.add_parser("seal", help="(CI) Encrypt runs/ and out/ with the public key in $RESULTS_PUBLIC_KEY")
+    sl.add_argument("--out", required=True)
+    sub.add_parser("ci-summary", help="(CI) Counts-only summary of the newest run, safe for a public log")
+    fr = sub.add_parser("fetch-runs", help="Download and open the scheduled runs' sealed results (uses gh)")
+    fr.add_argument("--limit", type=int, default=20)
+
     args = parser.parse_args(argv)
     try:
         if args.command == "smoke":
@@ -58,6 +76,44 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "resume":
             from optimizer.run import resume_run
             return resume_run(args.run_id)
+        if args.command == "report":
+            from optimizer.report import run_report
+            return run_report(args.days, args.github, args.cloudtrail, args.include_replay)
+        if args.command == "audit-writes":
+            from optimizer.audit import run_audit
+            return run_audit(args.days, args.since)
+        if args.command == "keygen":
+            from optimizer.seal import DEFAULT_KEY, keygen
+            pub = keygen()
+            print(f"Private key: {DEFAULT_KEY} (mode 600; never share it, never commit it)\n")
+            print("Public key (safe to publish; scripts/github_setup.sh shadow sets it as a repo variable):\n")
+            print(pub)
+            return 0
+        if args.command == "seal":
+            import os
+            from pathlib import Path
+
+            from optimizer.config import REPO_ROOT
+            from optimizer.seal import seal
+            pub = os.environ.get("RESULTS_PUBLIC_KEY", "")
+            if "BEGIN PUBLIC KEY" not in pub:
+                print("error: RESULTS_PUBLIC_KEY is not set: refusing to store results unencrypted", file=sys.stderr)
+                return 1
+            Path(args.out).write_bytes(seal([REPO_ROOT / "runs", REPO_ROOT / "out"], pub))
+            return 0
+        if args.command == "ci-summary":
+            from optimizer.config import load_config
+            from optimizer.report import public_summary
+            cfg = load_config()
+            print(public_summary(cfg.resolve(cfg.paths.runs_dir)))
+            return 0
+        if args.command == "fetch-runs":
+            from optimizer.config import REPO_ROOT, load_config
+            from optimizer.seal import fetch_runs
+            cfg = load_config()
+            got = fetch_runs(f"{cfg.github.owner}/aws-optimization-agent", REPO_ROOT, args.limit)
+            print(f"Opened {len(got)} scheduled run(s) into runs/ and out/" + (f": {got}" if got else ""))
+            return 0
         if args.command == "pr":
             from optimizer.run import open_pr
             return open_pr(args.run_id, args.proposal)

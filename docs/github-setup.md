@@ -65,6 +65,19 @@ but storing them as secrets keeps them out of the public repo and masks them in
 public workflow logs. There are **no AWS keys anywhere**: GitHub Actions gets
 short-lived credentials through OIDC.
 
+## Environment `optimizer-shadow` (M9)
+
+Used by the scheduled shadow run (`.github/workflows/optimizer-shadow.yml`). The agent
+role's OIDC trust allows exactly this environment (`infra/oidc.tf`).
+
+- Deployment branches: `main` only.
+- No required reviewers: a scheduled run can't wait for approval, and the job only ever
+  gets the read-only `optimizer-agent-read` role.
+- Environment secrets: `AGENT_ROLE_ARN`, `ANTHROPIC_API_KEY`. Repo variable:
+  `RESULTS_PUBLIC_KEY` (the public half of `optimizer keygen`; public keys are safe to publish).
+
+`scripts/github_setup.sh <owner/repo> shadow` sets all of it.
+
 ## Actions settings
 
 - **Default `GITHUB_TOKEN` permission: read-only.** Each job asks for exactly what

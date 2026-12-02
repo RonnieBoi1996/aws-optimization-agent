@@ -29,7 +29,8 @@ a human.
 | M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
 | Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | done (2026-12-02, PR #15: 8/8 cases, $0.09) |
 | M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
-| M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | in review |
+| M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live check: cold-start metric filter and latency tools verified on the sandbox Lambda) |
+| M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | in review |
 
 ## Setup
 
@@ -123,6 +124,67 @@ for the tags every stack must set.
 
 Every result includes its time `window` and a `data_timestamp`. Prices come from the AWS
 Pricing API (cached a week); when a price can't be found it's reported as unknown, never guessed.
+
+## Operations (M9)
+
+### The scheduled shadow run
+
+[.github/workflows/optimizer-shadow.yml](.github/workflows/optimizer-shadow.yml) runs the
+whole graph every Monday 06:17 UTC (or on demand from the Actions tab) as
+`optimizer-agent-read`, over OIDC. That role trusts only this repo's `optimizer-shadow`
+environment, which only `main` can use. It runs with `--no-synth --no-gate`: no Terraform
+change, no PR, no AWS write. Escalations stay "pending" for you.
+
+**This repo is public**, so anyone can read the job log and any signed-in GitHub user can
+download its artifacts. The run's output therefore never reaches the log:
+
+- the log and job summary get **counts only** (`optimizer ci-summary`);
+- everything else (run log, proposals, decisions, console output) is **encrypted** with a
+  public key (repo variable `RESULTS_PUBLIC_KEY`) before upload. Only your private key opens
+  it, and that key never leaves your machine.
+
+One-time setup:
+
+```bash
+uv run optimizer keygen     # private key -> ~/.config/aws-optimizer/results-key.pem (600)
+scripts/github_setup.sh RonnieBoi1996/aws-optimization-agent shadow
+```
+
+The `shadow` step creates the environment (main only, no approval: a scheduled run can't
+wait, and the read-only role can't change anything), sets `AGENT_ROLE_ARN` and
+`ANTHROPIC_API_KEY` (from your shell) as environment secrets, and publishes the public key.
+Consider a separate Anthropic key with a spend limit for scheduled runs (~$0.15 a run).
+
+Reading the results:
+
+```bash
+uv run optimizer fetch-runs     # downloads + decrypts new scheduled runs into runs/ and out/
+```
+
+### The report
+
+```bash
+uv run optimizer report --days 30 --github
+AWS_PROFILE=view-only uv run optimizer report --days 30 --github --cloudtrail
+```
+
+The nine metrics from section 10: run failure rate; validation failure rate (and invented
+ARNs); acceptance per agent; human override rate per rule; estimated vs realized savings
+(write realized ones in `runs/realized.yaml`); **write calls by the agent role (must be 0)**;
+spend per run; prompt-cache hit ratio per agent; CI failures per step for the agent's PRs.
+Replay evals and tests are left out.
+
+### The write audit
+
+```bash
+AWS_PROFILE=view-only uv run optimizer audit-writes --days 7
+```
+
+The after-the-fact half of the write alert: every CloudTrail event marked `readOnly=false`
+made by `optimizer-agent-read`, in eu-west-1 and us-east-1 (where IAM and STS are
+recorded). A write that **succeeded** fails the check: treat it as an incident. A **denied**
+attempt is shown as a warning. The 4 denied calls on 2026-11-25 at 11:10 UTC were the
+deliberate M1 boundary test; `--since 2026-11-26T00:00:00Z` leaves them out.
 
 ## Decisions: rules and the human gate (M7)
 

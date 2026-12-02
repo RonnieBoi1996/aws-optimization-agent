@@ -10,7 +10,11 @@
 #   secrets      repo + environment secrets, read from AWS / infra/ outputs
 #                (needs an admin SSO session; values are never printed)
 #   rulesets     protect main (see docs/github-setup.md for what each rule does)
-#   all          everything above, in that order
+#   shadow       (agent repo only) the scheduled shadow run, M9: `optimizer-shadow`
+#                environment (main only, no approval), its secrets (agent role ARN,
+#                ANTHROPIC_API_KEY from your shell) and the RESULTS_PUBLIC_KEY variable
+#                (from your `optimizer keygen` key). Not part of `all`.
+#   all          settings, environment, secrets, rulesets, in that order
 #
 # Needs: gh (logged in as the repo admin), aws, terraform, run from the repo root.
 
@@ -18,7 +22,7 @@ set -euo pipefail
 
 REPO="${1:?usage: $0 <owner/repo> <step>...}"
 shift
-[ $# -gt 0 ] || { echo "usage: $0 <owner/repo> settings|environment|secrets|rulesets|all" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: $0 <owner/repo> settings|environment|secrets|rulesets|shadow|all" >&2; exit 2; }
 
 ADMIN_PROFILE="${ADMIN_PROFILE:-AdministratorAccess-${OPTIMIZER_AWS_ACCOUNT_ID:?set OPTIMIZER_AWS_ACCOUNT_ID}}"
 GITHUB_ACTIONS_APP_ID=15368 # the GitHub Actions app; pins the required check to it
@@ -89,6 +93,32 @@ step_secrets() {
     [ "$alert_email" = "None" ] && alert_email=""
     set_secret ALERT_EMAIL "$alert_email"
   fi
+}
+
+step_shadow() {
+  say "Scheduled shadow run: environment optimizer-shadow"
+  # Main only, and no approval: a scheduled run can't wait for a human. Safe because
+  # the job only gets the read-only agent role, which can't change anything.
+  gh api -X PUT "repos/$REPO/environments/optimizer-shadow" --silent --input - <<'EOF'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+EOF
+  if ! gh api "repos/$REPO/environments/optimizer-shadow/deployment-branch-policies" \
+        -q '.branch_policies[].name' | grep -qx main; then
+    gh api -X POST "repos/$REPO/environments/optimizer-shadow/deployment-branch-policies" \
+      -f name=main -f type=branch --silent
+  fi
+
+  local outputs pub
+  outputs=$(AWS_PROFILE="$ADMIN_PROFILE" terraform -chdir=infra output -json)
+  set_secret AGENT_ROLE_ARN "$(jq -r .role_arns.value.optimizer_agent_read <<<"$outputs")" optimizer-shadow
+  # Your key, from your shell (it's in ~/.config/aws-optimizer/anthropic.env). Consider a
+  # separate key with a spend limit for scheduled runs.
+  set_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}" optimizer-shadow
+
+  # The PUBLIC half of `optimizer keygen`'s key: safe to publish, it can only lock.
+  pub=$(uv run --quiet python -c 'from optimizer.seal import load_private, public_pem; print(public_pem(load_private()))')
+  printf '%s' "$pub" | gh variable set RESULTS_PUBLIC_KEY --repo "$REPO"
+  echo "  set variable RESULTS_PUBLIC_KEY"
 }
 
 # Create or update a ruleset by name.
@@ -164,6 +194,7 @@ for step in "$@"; do
     environment) step_environment ;;
     secrets) step_secrets ;;
     rulesets) step_rulesets ;;
+    shadow) step_shadow ;;
     all) step_settings; step_environment; step_secrets; step_rulesets ;;
     *) echo "unknown step: $step" >&2; exit 2 ;;
   esac
