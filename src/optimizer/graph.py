@@ -1,17 +1,21 @@
-"""The LangGraph workflow (shadow mode):
+"""The LangGraph workflow:
 
                   +-> cost_agent -+
-    load_context -+                +-> validate -> synthesize -> write_output
+    load_context -+                +-> validate -> conflict_detect -> rule_engine
                   +-> iam_agent  -+
+                                        -> human_gate -> synthesize -> write_output
 
 The agents run in parallel (config `agents`), each with only its own tools.
 
-`synthesize` (M5) writes each managed proposal's Terraform change, manifest and
-PR description to out/<run_id>/changes/. It never opens a PR: that's
-`optimizer pr`, for one proposal a human picked.
+conflict_detect + rule_engine (M7, rules.py) decide every proposal with plain
+code: approve, drop or escalate, always with the rule ID. human_gate asks a
+human about each escalation with LangGraph interrupt(): the run pauses, the
+checkpointer saves it, and it resumes when answered (even after a restart).
+Runs without a gate (evals, `--no-gate`) leave escalations "pending".
 
-Later milestones add the Latency agent, conflict detection, the rule engine
-and the human gate.
+`synthesize` (M5) writes the Terraform change, manifest and PR description for
+APPROVED proposals only (by a rule or by you) to out/<run_id>/changes/. It never
+opens a PR itself.
 
 State holds only plain, JSON-serializable data, so the SQLite checkpointer
 (M7) can save and resume it. Things that can't be serialized (the LLM client,
@@ -21,9 +25,8 @@ boto3 clients, the run log) live in `Runtime` and reach nodes through closures.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 import operator
-from dataclasses import field
+from dataclasses import dataclass, field
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -35,7 +38,7 @@ from optimizer.context import DEFAULT_SERVICE, LoadedContext, ServiceContext, fe
 from optimizer.llm import LLM
 from optimizer.logging_setup import RunLog
 from optimizer.output import write_outputs
-from optimizer.schemas import ServiceConstraints
+from optimizer.schemas import Proposal, ServiceConstraints
 from optimizer.tracing import traced_node
 from optimizer.validate import ExistsFn, validate
 
@@ -44,6 +47,7 @@ log = logging.getLogger(__name__)
 
 class RunState(TypedDict, total=False):
     run_id: str
+    options: dict                      # {"synthesize", "gate", "open_prs"}: what `optimizer resume` re-uses
     tag_map: dict[str, dict[str, str]]
     constraints: dict[str, dict]       # service -> ServiceConstraints dump
     context_text: str
@@ -55,7 +59,12 @@ class RunState(TypedDict, total=False):
     rejected: list[dict]
     output_dir: str
     agent_stop: str                    # "cost: submitted, iam: submitted"
-    changes: list[dict]                # synthesizer outcome per proposal
+    conflicts: list[dict]              # rules.Conflict
+    decisions: list[dict]              # rules.Decision, one per proposal
+    escalations: list[dict]            # rules.Escalation: what the human is asked
+    human: list[dict]                  # one per escalation: the answer and whether it overrode the rules
+    status: dict[str, str]             # proposal id -> approved | dropped | rejected | snoozed | pending
+    changes: list[dict]                # synthesizer outcome per approved proposal
 
 
 @dataclass
@@ -69,6 +78,9 @@ class Runtime:
     iam: Any = None          # boto3 IAM client: IAM role tags (the tagging API doesn't return them)
     synthesizer: Any = None  # iac.synthesizer.Synthesizer, or None to skip synthesis
     tag_map: dict[str, dict[str, str]] | None = None  # replay eval: fixed tags instead of asking AWS
+    # Ask a human about escalations (needs a checkpointer). Off = they stay "pending":
+    # evals, tests and `--no-gate` runs never block on input.
+    gate: bool = False
 
 
 def _ctx_from_state(state: RunState) -> LoadedContext:
@@ -80,7 +92,32 @@ def _ctx_from_state(state: RunState) -> LoadedContext:
 AGENT_RUNNERS = {"cost": run_cost_agent, "iam": run_iam_agent}
 
 
-def build_graph(rt: Runtime):
+def _rule_context(cfg: Config, state: RunState):
+    from optimizer.rules import RuleContext
+    ctx = load_context(cfg.resolve(cfg.paths.context_dir), state["tag_map"])
+    docs = {f"context/{name}/{rel}": text for name, svc in ctx.services.items() for rel, text in svc.docs.items()}
+    return RuleContext(constraints={n: s.constraints for n, s in ctx.services.items()}, docs=docs,
+                       tag_map=state["tag_map"], defaults=cfg.thresholds)
+
+
+def _final_status(decisions: list[dict], human: list[dict]) -> dict[str, str]:
+    status = {d["proposal_id"]: {"approve": "approved", "drop": "dropped", "escalate": "pending"}[d["outcome"]]
+              for d in decisions}
+    for h in human:
+        ids, choice = h["proposal_ids"], h["choice"]
+        # "approve" (single), "a" / "b" (pair) pick proposals; anything else picks none.
+        picked = {"approve": ids, "a": ids[:1], "b": ids[1:2]}.get(choice, [])
+        for pid in ids:
+            status[pid] = "snoozed" if choice == "snooze" else "approved" if pid in picked else "rejected"
+    return status
+
+
+def build_graph(rt: Runtime, checkpointer: Any = None):
+    from langgraph.types import interrupt
+
+    from optimizer.gate import HumanAnswer, build_brief, is_override
+    from optimizer.rules import Conflict, decide_all, detect_conflicts
+
     cfg = rt.config
 
     @traced_node("load_context")
@@ -139,6 +176,49 @@ def build_graph(rt: Runtime):
                 "unmanaged": [u.model_dump(mode="json") for u in unmanaged],
                 "rejected": [r.model_dump(mode="json") for r in rejected]}
 
+    def proposals_of(state: RunState) -> list[Proposal]:
+        return [Proposal.model_validate(p) for p in state["proposals"]]
+
+    @traced_node("conflict_detect")
+    def node_conflicts(state: RunState) -> RunState:
+        conflicts = [c.__dict__ for c in detect_conflicts(proposals_of(state))]
+        for c in conflicts:
+            rt.run_log.event("conflict", **c)
+        return {"conflicts": conflicts}
+
+    @traced_node("rule_engine")
+    def node_rules(state: RunState) -> RunState:
+        decisions, escalations = decide_all(proposals_of(state), [Conflict(**c) for c in state["conflicts"]],
+                                            _rule_context(cfg, state))
+        for d in decisions:
+            rt.run_log.event("rule_decision", **d.as_dict())
+            log.info("%s: %s %s (%s)", d.proposal_id, d.rule, d.outcome, d.reason)
+        return {"decisions": [d.as_dict() for d in decisions], "escalations": [e.as_dict() for e in escalations]}
+
+    @traced_node("human_gate")
+    def node_gate(state: RunState) -> RunState:
+        human = []
+        if rt.gate:
+            props = {p["id"]: p for p in state["proposals"]}
+            decs = {d["proposal_id"]: d for d in state["decisions"]}
+            for esc in state["escalations"]:
+                brief = build_brief(esc, props, decs)
+                # Pauses the run here. On resume LangGraph re-runs this node and each
+                # interrupt() already answered returns its saved answer, in order.
+                answer = HumanAnswer.model_validate(interrupt(brief))
+                if answer.choice not in brief["choices"]:
+                    raise ValueError(f"'{answer.choice}' isn't a valid answer here ({brief['choices']})")
+                human.append({"proposal_ids": esc["proposal_ids"], "rule": esc["rule"],
+                              "recommendation": esc["recommendation"], "choice": answer.choice,
+                              "note": answer.note, "reviewer": answer.reviewer,
+                              "override": is_override(esc["recommendation"], answer.choice)})
+            # Logged only here, after the last answer: earlier passes through this
+            # node stopped at an interrupt, so nothing is logged twice.
+            for h in human:
+                rt.run_log.event("human_decision", **h)
+        status = _final_status(state["decisions"], human)
+        return {"human": human, "status": status}
+
     @traced_node("synthesize")
     async def node_synthesize(state: RunState) -> RunState:
         if rt.synthesizer is None:
@@ -147,7 +227,8 @@ def build_graph(rt: Runtime):
         out_dir = cfg.resolve(cfg.paths.out_dir)
         limit = cfg.synthesizer.max_proposals_per_run
         changes = []
-        for i, p in enumerate(state["proposals"]):
+        approved = [p for p in state["proposals"] if state["status"].get(p["id"]) == "approved"]
+        for i, p in enumerate(approved):
             if i >= limit:
                 changes.append({"proposal_id": p["id"], "status": "skipped",
                                 "reason": f"over synthesizer.max_proposals_per_run ({limit})"})
@@ -174,7 +255,8 @@ def build_graph(rt: Runtime):
         folder = write_outputs(cfg.resolve(cfg.paths.out_dir), state["run_id"], state["proposals"],
                                state["unmanaged"], state["rejected"], stops,
                                rt.llm.usage.summary_table(), skipped=skipped,
-                               changes=state.get("changes", []))
+                               changes=state.get("changes", []), decisions=state.get("decisions", []),
+                               human=state.get("human", []), status=state.get("status", {}))
         return {"output_dir": str(folder), "agent_stop": stops}
 
     g = StateGraph(RunState)
@@ -182,16 +264,22 @@ def build_graph(rt: Runtime):
     for agent in cfg.agents:
         g.add_node(f"{agent}_agent", agent_node(agent))
     g.add_node("validate", node_validate)
+    g.add_node("conflict_detect", node_conflicts)
+    g.add_node("rule_engine", node_rules)
+    g.add_node("human_gate", node_gate)
     g.add_node("synthesize", node_synthesize)
     g.add_node("write_output", node_write_output)
     g.add_edge(START, "load_context")
     for agent in cfg.agents:  # fan out, then validate waits for every agent
         g.add_edge("load_context", f"{agent}_agent")
         g.add_edge(f"{agent}_agent", "validate")
-    g.add_edge("validate", "synthesize")
+    g.add_edge("validate", "conflict_detect")
+    g.add_edge("conflict_detect", "rule_engine")
+    g.add_edge("rule_engine", "human_gate")
+    g.add_edge("human_gate", "synthesize")
     g.add_edge("synthesize", "write_output")
     g.add_edge("write_output", END)
-    return g.compile()
+    return g.compile(checkpointer=checkpointer)
 
 
 __all__ = ["build_graph", "Runtime", "RunState", "DEFAULT_SERVICE"]

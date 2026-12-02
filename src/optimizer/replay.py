@@ -191,9 +191,11 @@ def inventory(scenario: Scenario) -> SandboxInventory:
 # Running
 # --------------------------------------------------------------------------- #
 
-def run_scenario(config: Config, scenario: Scenario, client: Any = None) -> tuple[EvalResult, float]:
-    """One shadow run of the graph on the scenario, scored. Returns (result, est. USD).
-    `client`: a stand-in Anthropic client for tests; normally the real one."""
+def run_scenario(config: Config, scenario: Scenario, client: Any = None,
+                 reviewer: Any = None) -> tuple[EvalResult, float]:
+    """One run of the graph on the scenario, scored. Returns (result, est. USD).
+    `client`: a stand-in Anthropic client for tests; normally the real one.
+    `reviewer`: answer escalations through the real human gate (`--gate`); default: no gate."""
     from optimizer.graph import Runtime, build_graph
     from optimizer.llm import LLM
     from optimizer.logging_setup import RunLog, new_run_id
@@ -210,9 +212,21 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None) -> tupl
                  exists=lambda arn: arn in scenario.resources,
                  mcp_servers=replay_servers(scenario), tag_map=scenario.resources)
     run_log.event("run_start", mode="replay", scenario=scenario.id, agents=cfg.agents, synthesize=False)
-    final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
+    if reviewer is None:
+        final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
+    else:
+        from optimizer.run import drive
+        rt.gate = True
+        db = cfg.resolve(cfg.paths.runs_dir) / "replay-checkpoints.sqlite"
+        final = asyncio.run(drive(rt, run_id, {"run_id": run_id, "options": {}}, reviewer, db))
+        if final is None:
+            raise RuntimeError("stopped at the gate. Replay runs can't be resumed (the tool "
+                               "servers live in this process); run it again")
     run_log.event("run_end", usage=llm.usage.as_dict(), proposals=len(final["proposals"]))
 
+    arn_of = {p["id"]: p["resource_arn"] for p in final["proposals"]}
+    for d in final.get("decisions", []):  # what the rules did with each proposal (gate is off: no human)
+        print(f"  rule {d['rule']} {d['outcome']:<8} {arn_of[d['proposal_id']].split(':')[-1]}: {d['reason']}")
     folder = Path(final["output_dir"])
     skipped = json.loads((folder / "skipped.json").read_text()) if (folder / "skipped.json").exists() else []
     result = score(scenario.cases, inventory(scenario), run_id, final["proposals"], final["unmanaged"],
@@ -242,7 +256,7 @@ def summarize(runs: dict[str, list[EvalResult]]) -> tuple[str, bool]:
     return "\n".join(lines), ok
 
 
-def run_replay(names: list[str] | None, repeat: int) -> int:
+def run_replay(names: list[str] | None, repeat: int, gate: bool = False) -> int:
     from optimizer.config import load_config
     from optimizer.logging_setup import setup_logging
     from optimizer.tracing import setup_tracing
@@ -260,7 +274,11 @@ def run_replay(names: list[str] | None, repeat: int) -> int:
     for sc in scenarios:
         for i in range(repeat):
             print(f"\n=== replay {sc.id} ({i + 1}/{repeat}) ===")
-            result, cost = run_scenario(config, sc)
+            reviewer = None
+            if gate:
+                from optimizer.gate import CliReviewer
+                reviewer = CliReviewer()
+            result, cost = run_scenario(config, sc, reviewer=reviewer)
             total += cost
             runs.setdefault(sc.id, []).append(result)
             print(render(result))

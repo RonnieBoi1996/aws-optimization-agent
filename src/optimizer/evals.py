@@ -268,8 +268,8 @@ def run_eval(run_id: str | None, run_first: bool) -> int:
     config = load_config()
     out_dir = config.resolve(config.paths.out_dir)
     if run_first:
-        from optimizer.run import execute_shadow_run
-        run_id = execute_shadow_run()
+        from optimizer.run import execute_run
+        run_id = execute_run(gate=False)  # an eval scores the agents; it never waits for a human
     run_id = run_id or _latest_run(out_dir)
     folder = out_dir / run_id
     if not (folder / "proposals.json").exists():

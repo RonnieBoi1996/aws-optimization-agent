@@ -27,7 +27,8 @@ a human.
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
 | M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
-| Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | in review (first run 2026-12-02: 8/8 cases, $0.09) |
+| Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | done (2026-12-02, PR #15: 8/8 cases, $0.09) |
+| M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | in review |
 
 ## Setup
 
@@ -122,6 +123,55 @@ for the tags every stack must set.
 Every result includes its time `window` and a `data_timestamp`. Prices come from the AWS
 Pricing API (cached a week); when a price can't be found it's reported as unknown, never guessed.
 
+## Decisions: rules and the human gate (M7)
+
+After validation, every proposal is decided by plain Python ([rules.py](src/optimizer/rules.py)).
+No model decides. First match wins, and the rule ID is logged with every decision:
+
+| Rule | When | Outcome |
+| --- | --- | --- |
+| R1 Protected | `do_not_touch`, or the optimizer's own roles and alerts | drop |
+| R2 Sensitive | touches IAM, or not reversible | ask you |
+| R3 Security | two proposals conflict and exactly one weakens security | that one is dropped |
+| R4 Availability | would push P99 over the SLA; affects availability of a DR / multi-AZ / min-capacity service | drop |
+| R5 Documented risk | the service docs name the resource (cites `doc:line`) | ask you |
+| R6 Cost vs latency | a saving: approve if it adds no latency, or within `thresholds`; else | ask you |
+| R7 Latency fix | costs money: approve up to `max_latency_fix_monthly_cost_usd`; else | ask you |
+| R8 Fallthrough | nothing else matched | ask you |
+
+Conflicts (two proposals on the same resource, or a saving that adds latency next to a
+latency fix in the same service) are found first. If both survive the rules, you're asked
+"A or B". The cautious readings of the spec are written at the top of `rules.py`.
+
+**"Approve" never means "apply".** An approved proposal gets its Terraform change written,
+and with `--no-dry-run` a PR opened. You still review and merge every PR, and the pipeline
+still applies only after your approval.
+
+When something is escalated, the run pauses and shows you a brief: Change, Why, What
+you give up, Evidence, the rule that escalated it, and a priority-based recommendation
+(security > availability > cost ≥ latency). You answer approve / don't / snooze (or A /
+B / neither for a pair), plus an optional note.
+
+```bash
+AWS_PROFILE=agent-dev uv run optimizer run                 # asks you about each escalation
+AWS_PROFILE=agent-dev uv run optimizer run --no-dry-run    # ...and opens PRs for what's approved
+AWS_PROFILE=agent-dev uv run optimizer resume --run-id <id> # answer what's still waiting
+uv run optimizer eval --replay --gate                       # try the gate on recorded data, no AWS
+```
+
+Press `q` (or close the terminal) to stop: the run is saved in `runs/checkpoints.sqlite`
+and `optimizer resume` continues where you left off, without re-running the agents. Runs
+without a terminal (cron, CI) pause instead of waiting for input. `--no-gate` and evals
+leave escalations "pending" and synthesize only what the rules approved.
+
+Every answer is logged (`human_decision` in `runs/<run_id>.jsonl`) with the rule, its
+recommendation and whether you overrode it. Overrides per rule are how the rules and
+thresholds get tuned. `out/<run_id>/decisions.json` and the summary's Decisions table
+show the outcome for each proposal.
+
+The brief is built by code from the proposal's own fields, not written by a model, so it
+shows exactly what the rule engine saw and nothing added.
+
 ## The IAM agent (M6)
 
 Runs in parallel with the Cost agent (`config.yaml` `agents: [cost, iam]`), with its own
@@ -210,7 +260,7 @@ No model is involved: it re-applies the edits on a fresh clone of `main`, re-run
 check, then makes three GitHub calls (branch, one commit with the `.tf` files and the
 manifest, PR) through the official GitHub MCP server, as the GitHub App
 ([docs/github-app.md](docs/github-app.md)). The account ID is masked in everything sent to
-GitHub. Until the M7 human gate exists, choosing the proposal yourself is the gate.
+GitHub. Only approved proposals have a change to open (by a rule or by you; see M7 above).
 
 ## Layout
 
