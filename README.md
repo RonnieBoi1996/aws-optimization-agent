@@ -29,7 +29,7 @@ a human.
 | M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
 | Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | done (2026-12-02, PR #15: 8/8 cases, $0.09) |
 | M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
-| M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live tool check pending data) |
+| M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live check: cold-start metric filter and latency tools verified on the sandbox Lambda) |
 | M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | in review |
 
 ## Setup
