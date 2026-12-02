@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from optimizer.llm import LLM, ModelRole, PromptPrefix
 from optimizer.scrub import scrub, untrusted_block
+from optimizer.tracing import tracer
 
 log = logging.getLogger(__name__)
 
@@ -162,12 +164,20 @@ async def run_tool_loop(*, llm: LLM, agent: str, role: ModelRole, prefix: Prompt
                     accepted = payload
                     results.append({"type": "tool_result", "tool_use_id": tu.id, "content": "Received."})
                 continue
-            try:
-                result = await mcp_client.call_tool(tu.name, tu.input or {})
-                text, is_error = _tool_result_text(result)
-            except Exception as e:  # a broken tool must not crash the run
-                text, is_error = f"tool failed: {type(e).__name__}: {e}", True
-            log.info("%s: tool %s -> %d chars%s", agent, tu.name, len(text), " (error)" if is_error else "")
+            started = time.monotonic()
+            with tracer.start_as_current_span(f"tool.{tu.name}") as span:
+                try:
+                    result = await mcp_client.call_tool(tu.name, tu.input or {})
+                    text, is_error = _tool_result_text(result)
+                except Exception as e:  # a broken tool must not crash the run
+                    text, is_error = f"tool failed: {type(e).__name__}: {e}", True
+                span.set_attributes({"agent": agent, "tool": tu.name, "turn": turn, "result_chars": len(text),
+                                     "is_error": is_error})
+            ms = round((time.monotonic() - started) * 1000, 1)
+            log.info("%s: tool %s -> %d chars in %.0f ms%s", agent, tu.name, len(text), ms, " (error)" if is_error else "")
+            if getattr(llm, "run_log", None):
+                llm.run_log.event("tool_call", agent=agent, tool=tu.name, turn=turn, duration_ms=ms,
+                                  result_chars=len(text), is_error=is_error, args=tu.input or {})
             results.append({"type": "tool_result", "tool_use_id": tu.id, "is_error": is_error,
                             "content": untrusted_block(f"tool:{tu.name}", text)})
 

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import operator
+import time
 from dataclasses import dataclass, field
 from typing import Annotated, Any, TypedDict
 
@@ -79,6 +80,9 @@ class Runtime:
     iam: Any = None          # boto3 IAM client: IAM role tags (the tagging API doesn't return them)
     synthesizer: Any = None  # iac.synthesizer.Synthesizer, or None to skip synthesis
     tag_map: dict[str, dict[str, str]] | None = None  # replay eval: fixed tags instead of asking AWS
+    # service -> get_p99_by_service result. Records each SLA service's P99 every run, in
+    # code (not via a model), so the dashboard can show latency before/after a change.
+    measure_p99: Any = None
     # Ask a human about escalations (needs a checkpointer). Off = they stay "pending":
     # evals, tests and `--no-gate` runs never block on input.
     gate: bool = False
@@ -133,6 +137,19 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
         ctx = load_context(cfg.resolve(cfg.paths.context_dir), tag_map)
         rt.run_log.event("context_loaded", tagged_resources=len(tag_map),
                          services=sorted(ctx.services), context_chars=len(ctx.context_text))
+        if rt.measure_p99 is not None:
+            for name, svc in sorted(ctx.services.items()):
+                if svc.constraints.sla_p99_ms is None:
+                    continue
+                try:
+                    m = rt.measure_p99(name)
+                except Exception as e:  # a metric read failing must not stop the run
+                    rt.run_log.event("service_p99_failed", service=name, error=f"{type(e).__name__}: {e}")
+                    continue
+                rt.run_log.event("service_p99", service=name, sla_p99_ms=svc.constraints.sla_p99_ms,
+                                 p99_ms=m.get("worst_component_p99_ms"), window=m.get("window"),
+                                 resources=[{"arn": r["arn"], "p99_ms": r["p99_ms"], "requests": r["requests"]}
+                                            for r in m.get("resources", [])])
         log.info("context: %d tagged resources, services: %s", len(tag_map), ", ".join(sorted(ctx.services)))
         return {"tag_map": tag_map, "context_text": ctx.context_text,
                 "constraints": {n: s.constraints.model_dump(mode="json") for n, s in ctx.services.items()}}
@@ -140,6 +157,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
     def agent_node(agent: str):
         @traced_node(f"{agent}_agent")
         async def node(state: RunState) -> RunState:
+            started = time.monotonic()
             try:
                 result = await AGENT_RUNNERS[agent](llm=rt.llm, config=cfg, run_id=state["run_id"],
                                                     context_text=state["context_text"],
@@ -148,10 +166,11 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
                 if type(e).__name__ == "BudgetExceeded":
                     raise
                 log.exception("%s agent failed", agent)
-                rt.run_log.event("agent_failed", agent=agent, error=f"{type(e).__name__}: {e}")
+                rt.run_log.event("agent_failed", agent=agent, error=f"{type(e).__name__}: {e}",
+                                 duration_s=round(time.monotonic() - started, 2))
                 return {"agent_results": {agent: {"raw": None, "stop": f"error: {type(e).__name__}", "skipped": []}}}
             rt.run_log.event("agent_finished", agent=agent, stop=result.stop, turns=result.turns,
-                             tool_calls=result.tool_calls,
+                             tool_calls=result.tool_calls, duration_s=round(time.monotonic() - started, 2),
                              submitted=len(result.submitted) if result.submitted is not None else None,
                              skipped=result.skipped)
             return {"agent_results": {agent: {"raw": result.submitted, "stop": result.stop,

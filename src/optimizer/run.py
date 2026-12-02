@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import sys
 import tempfile
@@ -24,7 +25,8 @@ from optimizer.config import Config, load_config
 from optimizer.graph import Runtime, build_graph
 from optimizer.llm import LLM
 from optimizer.logging_setup import RunLog, new_run_id, setup_logging
-from optimizer.tracing import setup_tracing
+from optimizer.monitoring import auto_ingest
+from optimizer.tracing import attach_run_log, setup_tracing, tracer
 from optimizer.validate import make_exists_fn
 
 log = logging.getLogger(__name__)
@@ -40,6 +42,10 @@ def _runtime(config: Config, run_id: str, synthesize: bool, gate: bool, workdir:
                  exists=make_exists_fn(session.client("ec2"), session.client("s3"), config.aws.account_id,
                                        session.client("iam"), session.client("lambda"), session.client("rds")),
                  iam=session.client("iam"), gate=gate)
+    from optimizer.insights import latency_tools
+    from optimizer.insights.latency_server import clients_from_session
+    latency = clients_from_session(session, config.aws.region)
+    rt.measure_p99 = lambda service: latency_tools.get_p99_by_service(latency, service, days=1)
     if synthesize:
         from optimizer.iac.synthesizer import Synthesizer
         rt.synthesizer = Synthesizer(config, rt.llm, run_id, workdir)
@@ -55,6 +61,12 @@ async def drive(rt: Runtime, run_id: str, start: dict | None, reviewer: Any, db:
     from optimizer.gate import QuitForNow
 
     db.parent.mkdir(parents=True, exist_ok=True)
+    attach_run_log(rt.run_log)  # spans from here on land in this run's log
+    with tracer.start_as_current_span("run", attributes={"run_id": run_id, "resumed": start is None}):
+        return await _drive(rt, run_id, start, reviewer, db, AsyncSqliteSaver, Command, QuitForNow)
+
+
+async def _drive(rt, run_id, start, reviewer, db, AsyncSqliteSaver, Command, QuitForNow) -> dict | None:
     async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
         graph = build_graph(rt, checkpointer=saver)
         thread = {"configurable": {"thread_id": run_id}}
@@ -123,7 +135,8 @@ def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = Fal
     workdir = Path(tempfile.mkdtemp(prefix="optimizer-run-"))  # target repo clones; deleted below
     rt = _runtime(config, run_id, synthesize, gate, workdir)
     rt.run_log.event("run_start", mode="dry_run" if not open_prs else "open_prs", agents=config.agents,
-                     synthesize=synthesize, gate=gate)
+                     synthesize=synthesize, gate=gate,
+                     host="ci" if os.environ.get("GITHUB_ACTIONS") == "true" else "local")
     start = {"run_id": run_id, "options": {"synthesize": synthesize, "gate": gate, "open_prs": open_prs}}
     db = config.resolve(config.paths.runs_dir) / CHECKPOINT_DB
     try:
@@ -137,6 +150,7 @@ def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = Fal
     _finish(config, rt, run_id, final, _waiting(config, run_id, db))
     if final is not None and open_prs:
         _open_prs(config, run_id, final)
+    auto_ingest(config)  # refresh the dashboards, if monitoring is running
     return run_id
 
 
@@ -156,6 +170,7 @@ def resume_run(run_id: str) -> int:
     _finish(config, rt, run_id, final, _waiting(config, run_id, db))
     if final is not None and options.get("open_prs"):
         _open_prs(config, run_id, final)
+    auto_ingest(config)
     return 0
 
 

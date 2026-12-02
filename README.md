@@ -30,7 +30,8 @@ a human.
 | Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | done (2026-12-02, PR #15: 8/8 cases, $0.09) |
 | M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
 | M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live check: cold-start metric filter and latency tools verified on the sandbox Lambda) |
-| M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | in review |
+| M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | done (2026-12-02, PR #18; first scheduled run passed) |
+| Monitoring: Grafana + Postgres + Tempo (local), timings, traces, P99 per service | in review |
 
 ## Setup
 
@@ -124,6 +125,24 @@ for the tags every stack must set.
 
 Every result includes its time `window` and a `data_timestamp`. Prices come from the AWS
 Pricing API (cached a week); when a price can't be found it's reported as unknown, never guessed.
+
+## Monitoring
+
+```bash
+uv run optimizer monitoring up    # then http://127.0.0.1:3000 (see monitoring/README.md)
+```
+
+Local Grafana with four dashboards (overview, agents, latency by service, quality and
+safety), fed from the run logs by `optimizer ingest`, which runs on its own after every
+run. Every run now also records:
+
+- each tool call (tool, arguments, duration, result size, error) and each model call's
+  duration;
+- each agent's time to finish, next to its loops and tokens;
+- one OpenTelemetry trace per run (run, then nodes, then agents, then model and tool
+  calls), stored in the run log and loaded into Tempo, so scheduled CI runs have traces too;
+- the P99 of every service with an SLA, measured in code (not by a model), so the latency
+  dashboard shows before and after a change.
 
 ## Operations (M9)
 

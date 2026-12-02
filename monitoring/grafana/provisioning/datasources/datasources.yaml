@@ -1,0 +1,19 @@
+apiVersion: 1
+datasources:
+  - name: Optimizer DB
+    uid: optimizer-pg
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: grafana_reader
+    isDefault: true
+    jsonData:
+      database: optimizer
+      sslmode: disable # container-to-container on a private docker network
+      postgresVersion: 1700
+      timescaledb: false
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD
+  - name: Optimizer traces
+    uid: optimizer-tempo
+    type: tempo
+    url: http://tempo:3200

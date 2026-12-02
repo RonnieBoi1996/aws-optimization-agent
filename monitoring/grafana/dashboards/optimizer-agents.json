@@ -1,0 +1,372 @@
+{
+  "uid": "optimizer-agents",
+  "title": "Optimizer: agents",
+  "description": "Per agent: loops, time, tokens, cost, cache hits, tool use.",
+  "tags": [
+    "optimizer"
+  ],
+  "editable": false,
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "timezone": "browser",
+  "panels": [
+    {
+      "type": "row",
+      "title": "Per agent, per run",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Loops (model turns) per agent",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT r.started_at AS time, a.agent AS metric, a.turns AS value FROM agent_runs a JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) AND a.turns IS NOT NULL ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none"
+            },
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Time to finish per agent",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT r.started_at AS time, a.agent AS metric, a.duration_s AS value FROM agent_runs a JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) AND a.duration_s IS NOT NULL ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none"
+            },
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Prompt-cache hit ratio per agent",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT r.started_at AS time, l.agent AS metric, sum(l.cache_read_tokens)::numeric / nullif(sum(l.input_tokens + l.cache_write_tokens + l.cache_read_tokens), 0) AS value FROM llm_calls l JOIN runs r USING (run_id) WHERE $__timeFilter(r.started_at) GROUP BY r.started_at, l.agent ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none"
+            },
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 4,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Model cost per agent per run",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT r.started_at AS time, l.agent AS metric, sum(l.est_usd) AS value FROM llm_calls l JOIN runs r USING (run_id) WHERE $__timeFilter(r.started_at) GROUP BY r.started_at, l.agent ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "normal"
+            },
+            "fillOpacity": 40
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 5,
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "How agents finished",
+      "description": "'submitted' is normal. max_turns, no_tool_call, refusal or error mean the agent gave up or broke.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT a.agent, a.stop AS \"finished by\", count(*) AS runs, round(avg(a.turns), 1) AS \"avg turns\", round(avg(a.duration_s), 1) AS \"avg seconds\", round(avg(a.tool_calls), 1) AS \"avg tool calls\" FROM agent_runs a JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) GROUP BY 1, 2 ORDER BY 1, 3 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Model calls: latency and stop reasons",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT l.agent, l.model, l.stop_reason, count(*) AS calls, round(percentile_cont(0.5) WITHIN GROUP (ORDER BY l.duration_ms)::numeric / 1000, 1) AS \"p50 s\", round(percentile_cont(0.95) WITHIN GROUP (ORDER BY l.duration_ms)::numeric / 1000, 1) AS \"p95 s\" FROM llm_calls l JOIN runs r USING (run_id) WHERE $__timeFilter(r.started_at) GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Tools",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "Tool invocations",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT t.tool, count(*) AS calls FROM tool_calls t JOIN runs r USING (run_id) WHERE $__timeFilter(r.started_at) GROUP BY 1 ORDER BY 2 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "showValue": "auto",
+        "xField": null
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 10,
+        "h": 10
+      }
+    },
+    {
+      "type": "table",
+      "title": "Tools: speed, errors and prompt size",
+      "description": "Big results are the main driver of prompt cost; errors usually mean missing permissions or AWS throttling.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT t.agent, t.tool, count(*) AS calls, sum(t.is_error::int) AS errors, round(percentile_cont(0.5) WITHIN GROUP (ORDER BY t.duration_ms)::numeric) AS \"p50 ms\", round(percentile_cont(0.95) WITHIN GROUP (ORDER BY t.duration_ms)::numeric) AS \"p95 ms\", round(avg(t.result_chars)) AS \"avg result chars\" FROM tool_calls t JOIN runs r USING (run_id) WHERE $__timeFilter(r.started_at) GROUP BY 1, 2 ORDER BY 3 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 10,
+        "y": 26,
+        "w": 14,
+        "h": 10
+      }
+    }
+  ]
+}

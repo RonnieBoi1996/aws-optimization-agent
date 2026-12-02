@@ -82,4 +82,10 @@ def run_audit(days: int, since: datetime | None = None) -> int:
               "e-mails, the role's policies (infra/iam_roles.tf) and who changed them.")
     elif denied:
         print("Nothing went through, but something tried: find out what made these calls.")
+    try:  # the Safety panel on the dashboard (only if monitoring is running)
+        from optimizer.monitoring import ENV_FILE, record_write_audit
+        if ENV_FILE.exists():
+            record_write_audit(days, len(succeeded), len(denied))
+    except Exception:  # monitoring is optional
+        pass
     return 1 if succeeded else 0

@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: optimizer
+    folder: Optimizer
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false # dashboards are code: edit monitoring/dashboards.py, not the UI
+    options:
+      path: /var/lib/grafana/dashboards

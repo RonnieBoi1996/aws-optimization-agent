@@ -1,0 +1,110 @@
+{
+  "uid": "optimizer-latency",
+  "title": "Optimizer: latency by service",
+  "description": "Service P99 vs SLA over time, and what the Latency agent changed.",
+  "tags": [
+    "optimizer"
+  ],
+  "editable": false,
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "timezone": "browser",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "P99 per service (measured every run)",
+      "description": "Worst component P99 (Lambda Duration or ALB) per service, over the last day, recorded in code on every real run. Dashed-style lines ending in 'SLA' are the targets.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT s.ts AS time, s.service AS metric, s.p99_ms AS value FROM service_p99 s WHERE $__timeFilter(s.ts) AND s.p99_ms IS NOT NULL ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT s.ts AS time, s.service || ' SLA' AS metric, s.sla_p99_ms AS value FROM service_p99 s WHERE $__timeFilter(s.ts) ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none"
+            },
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
+      "type": "table",
+      "title": "Latency by service",
+      "description": "Negative change = faster. Estimated reductions come from the Latency agent's approved/applied proposals; compare them with the measured change.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "WITH snaps AS ( SELECT service, sla_p99_ms, p99_ms, ts, row_number() OVER (PARTITION BY service ORDER BY ts DESC) AS newest, row_number() OVER (PARTITION BY service ORDER BY ts) AS oldest FROM service_p99 WHERE $__timeFilter(ts) AND p99_ms IS NOT NULL), est AS ( SELECT service, sum(p99_delta_ms) AS est_ms FROM v_latest_proposal WHERE agent = 'latency' AND final_status = 'approved' GROUP BY service), applied AS ( SELECT service, sum(p99_delta_ms) AS applied_ms FROM v_applied WHERE agent = 'latency' GROUP BY service) SELECT n.service, n.sla_p99_ms AS \"SLA ms\", round(n.p99_ms, 1) AS \"P99 now ms\", round(n.sla_p99_ms - n.p99_ms, 1) AS \"headroom ms\", round(n.p99_ms - o.p99_ms, 1) AS \"measured change ms (period)\", round(e.est_ms, 1) AS \"approved fixes, est. ms\", round(a.applied_ms, 1) AS \"applied fixes, est. ms\" FROM snaps n JOIN snaps o ON o.service = n.service AND o.oldest = 1 LEFT JOIN est e ON e.service = n.service LEFT JOIN applied a ON a.service = n.service WHERE n.newest = 1 ORDER BY n.service",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 8
+      }
+    }
+  ]
+}

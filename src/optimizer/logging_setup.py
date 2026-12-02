@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +44,9 @@ def new_run_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 class RunLog:
     """Append-only JSON-lines log for one run."""
 
@@ -59,5 +63,8 @@ class RunLog:
             **scrub_obj(fields),
         }
         # default=str so dates/Decimals don't crash logging
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, default=str, sort_keys=True) + "\n")
+        line = json.dumps(record, default=str, sort_keys=True) + "\n"
+        # Parallel agents (and model calls on worker threads) log at the same time:
+        # one writer at a time, so lines never interleave.
+        with _WRITE_LOCK, open(self.path, "a", encoding="utf-8") as f:
+            f.write(line)

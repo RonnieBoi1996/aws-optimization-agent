@@ -1,0 +1,58 @@
+# Local monitoring for the optimizer: Postgres (metrics, filled by `optimizer ingest`),
+# Tempo (traces) and Grafana (dashboards). Start/stop with `optimizer monitoring up|down`.
+#
+# - Images pinned by digest (each release at least two weeks old when chosen).
+# - Every port is bound to 127.0.0.1: nothing is reachable from your network.
+# - Passwords come from ~/.config/aws-optimizer/monitoring.env (mode 600, generated
+#   by `optimizer monitoring up`), never from this file.
+# - Grafana reads Postgres as `grafana_reader`, which can only SELECT.
+
+name: optimizer-monitoring
+
+services:
+  postgres:
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+    environment:
+      POSTGRES_DB: optimizer
+      POSTGRES_USER: optimizer
+      POSTGRES_PASSWORD: ${OPTIMIZER_PG_PASSWORD:?run optimizer monitoring up}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?run optimizer monitoring up}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-reader.sh:/docker-entrypoint-initdb.d/init-reader.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U optimizer -d optimizer"]
+      interval: 3s
+      retries: 20
+
+  tempo:
+    image: grafana/tempo:2.10.10@sha256:12b0820f13ffa10ce956b6e9acc3b03f3cffded99109be6cc09d106fe56e5d38
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+      - tempodata:/var/tempo
+    ports: ["127.0.0.1:4318:4318"] # OTLP over HTTP: `optimizer ingest` sends traces here
+
+  grafana:
+    image: grafana/grafana:12.4.14@sha256:ae509d9ae8c1021ca32ec370a9ca975d40165eda9fccd1e1102d317ff8787cd7
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run optimizer monitoring up}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      tempo: {condition: service_started}
+
+volumes:
+  pgdata: {}
+  tempodata: {}
+  grafanadata: {}

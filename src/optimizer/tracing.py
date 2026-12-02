@@ -1,7 +1,12 @@
-"""OpenTelemetry spans per graph node (section 10).
+"""OpenTelemetry spans (section 10), stored in the run log.
 
-Spans are always created (the API is a no-op without an SDK). Set
-OPTIMIZER_OTEL_CONSOLE=1 to print them, or wire a real exporter here later.
+Every graph node, agent model call and tool call is a span. Finished spans are
+written into runs/<run_id>.jsonl as "span" events (trace/span/parent IDs, start,
+end, attributes). That keeps the run log the single source of truth: scheduled
+CI runs have traces too, and `optimizer ingest` later loads them into the local
+Tempo for the trace view (monitoring/).
+
+OPTIMIZER_OTEL_CONSOLE=1 also prints spans, for debugging.
 """
 
 from __future__ import annotations
@@ -9,20 +14,46 @@ from __future__ import annotations
 import functools
 import inspect
 import os
+from typing import Any
 
 from opentelemetry import trace
 
 _configured = False
+_run_log: Any = None  # the RunLog spans are written to; set per run
+
+
+def attach_run_log(run_log: Any) -> None:
+    """Send finished spans to this run's log (call when a run starts or resumes)."""
+    global _run_log
+    _run_log = run_log
+
+
+def _span_record(span) -> dict:
+    ctx = span.get_span_context()
+    return {"name": span.name, "trace_id": f"{ctx.trace_id:032x}", "span_id": f"{ctx.span_id:016x}",
+            "parent_id": f"{span.parent.span_id:016x}" if span.parent else None,
+            "start_ns": span.start_time, "end_ns": span.end_time,
+            "duration_ms": round((span.end_time - span.start_time) / 1e6, 1),
+            "status": span.status.status_code.name, "attributes": dict(span.attributes or {})}
 
 
 def setup_tracing() -> None:
+    """Install the SDK once per process. Without it spans are free no-ops (tests)."""
     global _configured
-    if _configured or os.environ.get("OPTIMIZER_OTEL_CONSOLE") != "1":
+    if _configured:
         return
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+    from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+
+    class RunLogSpans(SpanProcessor):
+        def on_end(self, span) -> None:  # runs on whichever thread ended the span
+            if _run_log is not None:
+                _run_log.event("span", **_span_record(span))
+
     provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
+    provider.add_span_processor(RunLogSpans())
+    if os.environ.get("OPTIMIZER_OTEL_CONSOLE") == "1":
+        from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
+        provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
     trace.set_tracer_provider(provider)
     _configured = True
 
