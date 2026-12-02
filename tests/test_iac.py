@@ -151,6 +151,33 @@ def test_addresses_must_exist_in_code():
         checks.parse_plan_changes([{"address": "a.b", "actions": ["destroy-everything"]}])
 
 
+IAM_TF = '''resource "aws_iam_role" "r" {
+  name                 = "x"
+  path                 = "/workload/"
+  permissions_boundary = local.boundary
+  assume_role_policy   = data.aws_iam_policy_document.trust.json
+}
+resource "aws_iam_role_policy" "p" {
+  role   = aws_iam_role.r.id
+  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = "s3:*", Resource = "*" }] })
+}
+'''
+
+
+def test_iam_agent_may_only_update_policy_content():
+    narrowed = IAM_TF.replace('Action = "s3:*"', 'Action = ["s3:GetObject"]')
+    upd = lambda a, act="update": checks.parse_plan_changes([{"address": a, "actions": [act]}])
+    assert checks.check_iam_rules("iam", upd("aws_iam_role_policy.p"), "", IAM_TF, narrowed) == []
+    assert checks.check_iam_rules("iam", upd("aws_iam_role.r"), "", IAM_TF, narrowed)              # not a policy
+    assert checks.check_iam_rules("iam", upd("aws_iam_role_policy.p", "delete"), "", IAM_TF, narrowed)
+    no_boundary = narrowed.replace("  permissions_boundary = local.boundary\n", "")
+    assert "must not change" in checks.check_iam_rules("iam", upd("aws_iam_role_policy.p"), "", IAM_TF, no_boundary)[0]
+    moved = narrowed.replace('"/workload/"', '"/optimizer/"')
+    assert checks.check_iam_rules("iam", upd("aws_iam_role_policy.p"), "", IAM_TF, moved)
+    # The cost agent may not touch IAM at all:
+    assert checks.check_iam_rules("cost", upd("aws_iam_role_policy.p"), '+  policy = "aws_iam_x"\n', IAM_TF, narrowed)
+
+
 def test_no_iam_changes():
     assert checks.check_no_iam('+resource "aws_iam_role" "x" {}\n')
     assert checks.check_no_iam('--- a/x.tf\n+++ b/x.tf\n-  size = 1\n+  size = 2\n') == []

@@ -5,7 +5,7 @@
 # agent sees Name tags, and a name that gives away the answer would make the
 # eval meaningless. The cost tools never pass `eval_case` to the model.
 #
-# Cost while running: about $1.30/day in total (see sandbox/README.md). Destroy
+# With no instances, this costs a few cents a month (two 1 GB volumes). Destroy
 # with scripts/sandbox_destroy.sh when you're done.
 
 # Amazon Linux 2023, newest at first apply. ignore_changes below stops every
@@ -29,12 +29,12 @@ locals {
   instances = {
     # Case idle-ec2 (sandbox-web-1, t3.nano, no workload) was removed on 2026-12-01
     # after it passed the eval, to save cost. Re-add it to re-test idle detection.
-    # Case oversized-ec2: light, steady load (~7.5% CPU, no spikes) on a bigger-than-needed type.
-    # Should be found by get_rightsizing_recommendations (Compute Optimizer).
-    worker = { name = "sandbox-worker-1", type = "t3.small", case = "oversized-ec2", service = "sandbox", load = true }
-    # Case postmortem-ec2: same shape as the worker, but its service's docs hold
-    # a post-mortem saying not to downsize it (context/sandbox-reports/docs/).
-    reports = { name = "sandbox-report-builder", type = "t3.small", case = "postmortem-ec2", service = "sandbox-reports", load = true }
+    # Cases oversized-ec2 (sandbox-worker-1) and postmortem-ec2 (sandbox-report-builder),
+    # two t3.small with a steady load from files/load.sh, were removed on 2026-12-02 to
+    # save ~$1/day. postmortem-ec2 had passed; oversized-ec2 waits on Compute Optimizer
+    # (~48h). To re-test, add back:
+    #   worker  = { name = "sandbox-worker-1", type = "t3.small", case = "oversized-ec2", service = "sandbox", load = true }
+    #   reports = { name = "sandbox-report-builder", type = "t3.small", case = "postmortem-ec2", service = "sandbox-reports", load = true }
   }
 
   volumes = {

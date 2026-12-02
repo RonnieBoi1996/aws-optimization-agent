@@ -1,0 +1,10 @@
+# Disaster recovery (sandbox/ stack): the restore role used in DR drills.
+owner: RonnieBoi1996
+criticality: high
+sla_p99_ms: null
+multi_az_required: false
+dr_role: true
+do_not_touch: []
+notes: >
+  Break-glass restore role. It is unused between drills and broad by design:
+  during a disaster nobody has time to request missing permissions.

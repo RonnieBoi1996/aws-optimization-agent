@@ -68,7 +68,11 @@ Rules:
 - Change only the proposal's resource: plan_changes must list exactly one address. If the \
 resource comes from for_each or count, an argument added to the shared block would change \
 every instance; limit it to this key instead (e.g. `final_snapshot = each.key == "data"`). \
-Never touch IAM, providers, backends or variables that other resources use.
+Never touch providers, backends or variables that other resources use.
+- IAM: cost proposals never touch IAM. An IAM proposal changes only the policy document of \
+the existing aws_iam_role_policy or aws_iam_policy it names (action "update"); write the \
+policy JSON from the proposal's change_summary. Never change permissions_boundary, \
+assume_role_policy or path, and never add IAM resources.
 - Deleting data: if the proposal has requires_snapshot true and deletes an EBS volume, the \
 volume's block must ALREADY contain `final_snapshot = true`, or, for one for_each instance, \
 `final_snapshot = each.key == "<its key>"`. If it does, the snapshot is already arranged: \
@@ -137,7 +141,7 @@ class Checked:
 
 
 def check_change(clone_dir: Path, stack: str, raw_edits: Any, raw_changes: Any, requires_snapshot: bool,
-                 plugin_cache: Path) -> Checked:
+                 plugin_cache: Path, agent: str = "cost") -> Checked:
     """Apply edits to a scratch copy and run every check. Raises ValueError with the problems.
 
     Used for the model's submission AND again by `optimizer pr` on a fresh clone,
@@ -164,7 +168,7 @@ def check_change(clone_dir: Path, stack: str, raw_edits: Any, raw_changes: Any, 
             final[path] = (src.read_text(encoding="utf-8") if src.exists() else None,
                            (work / path).read_text(encoding="utf-8"))
         diff = edits_mod.unified_diff(final)
-        problems += checks.check_no_iam(diff)
+        problems += checks.check_iam_rules(agent, changes, diff, before, after)
         if not ok:
             problems.append(tf_log)
         if problems:
@@ -252,7 +256,7 @@ class Synthesizer:
             try:
                 accepted["checked"] = check_change(clone_dir, stack, payload.get("edits"),
                                                    payload.get("plan_changes"), bool(proposal["requires_snapshot"]),
-                                                   self.plugin_cache)
+                                                   self.plugin_cache, proposal["agent"])
             except ValueError as e:
                 return scrub(str(e))[:6000]
             return None

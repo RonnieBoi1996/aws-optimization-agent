@@ -99,7 +99,7 @@ async def publish(config: Config, run_id: str, proposal_id: str, *, server: Any 
         try:
             checked = check_change(clone, stack, result["edits"], result["plan_changes"],
                                    bool(proposal["requires_snapshot"]),
-                                   plugin_cache or REPO_ROOT / ".cache" / "terraform-plugins")
+                                   plugin_cache or REPO_ROOT / ".cache" / "terraform-plugins", proposal["agent"])
         except ValueError as e:
             raise RuntimeError(f"the change no longer passes its checks on {base} ({base_sha[:8]}); "
                                f"re-run the optimizer.\n{e}") from None
