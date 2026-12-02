@@ -27,6 +27,7 @@ a human.
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
 | M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
+| Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | in review (first run 2026-12-02: 8/8 cases, $0.09) |
 
 ## Setup
 
@@ -146,7 +147,20 @@ Why a breadth check in code: ValidatePolicy reports nothing for `s3:*` on `*` (t
 - **Cost:** CloudTrail marks every call the tools make as `readOnly=true` (checked for
   ValidatePolicy), so they don't trip the write alert.
 
-## Evaluating the agent (M4)
+## Evaluating the agents
+
+**Replay eval (the default way to test the agents):** the real agents and model run on
+recorded AWS data in [evals/replay/](evals/replay/README.md). No AWS, no waiting for
+metrics, identical inputs every run, about $0.10 per scenario:
+
+```bash
+uv run optimizer eval --replay              # all scenarios
+uv run optimizer eval --replay --repeat 3   # check the answers are stable
+```
+
+**Live sandbox eval (smoke test against real AWS):** use it when a tool or AWS API
+changes, since replay can't catch AWS behaving differently from what was recorded.
+Deploy the fixtures, run once, destroy the same day.
 
 `sandbox/` seeds known cases: for the Cost agent an unattached volume, an oversized
 instance, a `do_not_touch` volume and an instance a post-mortem says not to downsize;
@@ -154,7 +168,7 @@ for the IAM agent an over-broad role and a disaster-recovery role that must not 
 
 ```bash
 AWS_PROFILE=agent-dev uv run optimizer eval --run     # run, then score (precision / recall)
-scripts/sandbox_destroy.sh                            # tear the fixtures down (~$1.30/day while up)
+scripts/sandbox_destroy.sh                            # tear the fixtures down
 ```
 
 Details: [evals/README.md](evals/README.md) and [sandbox/README.md](sandbox/README.md).

@@ -10,8 +10,8 @@ The agents run in parallel (config `agents`), each with only its own tools.
 PR description to out/<run_id>/changes/. It never opens a PR: that's
 `optimizer pr`, for one proposal a human picked.
 
-Later milestones add the IAM and Latency agents in parallel, conflict
-detection, the rule engine, the human gate and the IaC synthesizer.
+Later milestones add the Latency agent, conflict detection, the rule engine
+and the human gate.
 
 State holds only plain, JSON-serializable data, so the SQLite checkpointer
 (M7) can save and resume it. Things that can't be serialized (the LLM client,
@@ -68,6 +68,7 @@ class Runtime:
     mcp_servers: dict[str, Any] = field(default_factory=dict)  # tests: agent -> in-process MCP server
     iam: Any = None          # boto3 IAM client: IAM role tags (the tagging API doesn't return them)
     synthesizer: Any = None  # iac.synthesizer.Synthesizer, or None to skip synthesis
+    tag_map: dict[str, dict[str, str]] | None = None  # replay eval: fixed tags instead of asking AWS
 
 
 def _ctx_from_state(state: RunState) -> LoadedContext:
@@ -84,7 +85,10 @@ def build_graph(rt: Runtime):
 
     @traced_node("load_context")
     def node_load_context(state: RunState) -> RunState:
-        tag_map = fetch_tag_map(rt.tagging)
+        if rt.tag_map is not None:
+            tag_map = rt.tag_map
+        else:
+            tag_map = fetch_tag_map(rt.tagging)
         if rt.iam is not None:
             from optimizer.insights.iam_tools import fetch_role_tags
             tag_map = {**tag_map, **fetch_role_tags(rt.iam)}
