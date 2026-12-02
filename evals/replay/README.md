@@ -4,7 +4,11 @@
 uv run optimizer eval --replay                                # every scenario, once (~$0.10 each)
 uv run optimizer eval --replay --scenario sandbox-baseline    # one scenario
 uv run optimizer eval --replay --repeat 3                     # 3 runs each: how stable are the answers?
+uv run optimizer eval --replay --gate                         # answer the escalations yourself (try the human gate)
 ```
+
+Each run also prints what the rule engine decided for every proposal (rule ID and
+reason). Without `--gate`, escalations stay "pending": the score is about the agents.
 
 Needs `ANTHROPIC_API_KEY` only: no AWS profile, no account ID. Each run is saved
 under `out/<run_id>/` (with `eval.md`), plus a combined `out/replay-<time>.md`. Exit

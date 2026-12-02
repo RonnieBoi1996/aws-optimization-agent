@@ -13,13 +13,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="optimizer")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("smoke", help="Call Haiku twice and print prompt-cache stats")
-    run = sub.add_parser("run", help="Analyze the account and write proposals to out/ (shadow mode)")
+    run = sub.add_parser("run", help="Analyze the account, decide with the rules and you, write changes to out/")
     run.add_argument("--dry-run", dest="dry_run", action="store_true", default=True,
-                     help="Write outputs to out/ only (default, and the only mode until M5)")
+                     help="Write outputs to out/ only (default)")
     run.add_argument("--no-dry-run", dest="dry_run", action="store_false",
-                     help="Open PRs for every proposal (needs the M7 human gate; use `optimizer pr` until then)")
+                     help="Also open a PR for each APPROVED change (by a rule or by you). "
+                          "You still review and merge every PR")
     run.add_argument("--no-synth", dest="synthesize", action="store_false",
                      help="Skip writing Terraform changes (saves one Sonnet loop per proposal)")
+    run.add_argument("--no-gate", dest="gate", action="store_false",
+                     help="Don't ask about escalations; leave them 'pending' (nothing escalated is synthesized)")
+    res = sub.add_parser("resume", help="Continue a paused run: answer the decisions still waiting")
+    res.add_argument("--run-id", required=True)
     pr = sub.add_parser("pr", help="Open a GitHub PR for ONE synthesized change you picked")
     pr.add_argument("--run-id", required=True)
     pr.add_argument("--proposal", required=True, help="Proposal ID, e.g. cost-<run_id>-001")
@@ -36,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="With --replay: only this scenario (repeatable). Default: all")
     ev.add_argument("--repeat", type=int, default=1, metavar="N",
                     help="With --replay: run each scenario N times to see how stable the answers are")
+    ev.add_argument("--gate", action="store_true",
+                    help="With --replay: answer the escalations yourself (try the human gate without AWS)")
 
     args = parser.parse_args(argv)
     try:
@@ -43,13 +50,14 @@ def main(argv: list[str] | None = None) -> int:
             from optimizer.smoke import run_smoke  # lazy: needs network + API key
             return run_smoke()
         if args.command == "run":
-            if not args.dry_run:
-                print("error: opening PRs for a whole run waits for the M7 human gate. Review "
-                      "out/<run_id>/summary.md, then: optimizer pr --run-id <run> --proposal <id>",
-                      file=sys.stderr)
-                return 2
-            from optimizer.run import run_shadow
-            return run_shadow(args.synthesize)
+            if not args.dry_run and not args.synthesize:
+                parser.error("--no-dry-run needs synthesis (it opens PRs for the written changes)")
+            from optimizer.run import execute_run
+            execute_run(synthesize=args.synthesize, gate=args.gate, open_prs=not args.dry_run)
+            return 0
+        if args.command == "resume":
+            from optimizer.run import resume_run
+            return resume_run(args.run_id)
         if args.command == "pr":
             from optimizer.run import open_pr
             return open_pr(args.run_id, args.proposal)
@@ -59,10 +67,10 @@ def main(argv: list[str] | None = None) -> int:
             if not 1 <= args.repeat <= 10:
                 parser.error("--repeat must be between 1 and 10")
             from optimizer.replay import run_replay
-            return run_replay(args.scenario, args.repeat)
+            return run_replay(args.scenario, args.repeat, args.gate)
         if args.command == "eval":
-            if args.scenario or args.repeat != 1:
-                parser.error("--scenario and --repeat only apply with --replay")
+            if args.scenario or args.repeat != 1 or args.gate:
+                parser.error("--scenario, --repeat and --gate only apply with --replay")
             from optimizer.evals import run_eval
             return run_eval(args.run_id, args.run_first)  # exit 1 = a false positive or a miss
     except RuntimeError as e:  # setup problems (credentials, identity, budget): one clear line

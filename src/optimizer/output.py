@@ -33,9 +33,28 @@ def _proposal_md(p: dict, heading: str) -> list[str]:
     return lines + [""]
 
 
+def _decisions_md(proposals: list[dict], decisions: list[dict], human: list[dict], status: dict[str, str]) -> list[str]:
+    by_id = {d["proposal_id"]: d for d in decisions}
+    answered = {pid: h for h in human for pid in h["proposal_ids"]}
+    lines = ["## Decisions (rule engine, then you)", "",
+             "| Proposal | Resource | Rule | Rule outcome | Your answer | Result |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for p in proposals:
+        d, h = by_id.get(p["id"]), answered.get(p["id"])
+        if d is None:
+            continue
+        you = "" if h is None else h["choice"] + (" (override)" if h["override"] else "") + (f": {h['note']}" if h["note"] else "")
+        lines.append(f"| {p['id']} | `{p['resource_arn'].split(':')[-1]}` | {d['rule']} | "
+                     f"{d['outcome']}: {d['reason']} | {you} | **{status.get(p['id'], '?')}** |")
+    if any(v == "pending" for v in status.values()):
+        lines += ["", "*pending* = escalated, but this run had no human gate (`--no-gate` or an eval)."]
+    return lines + [""]
+
+
 def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], rejected: list[dict],
                    agent_stop: str, usage_table: str, skipped: list[dict] | None = None,
-                   changes: list[dict] | None = None) -> str:
+                   changes: list[dict] | None = None, decisions: list[dict] | None = None,
+                   human: list[dict] | None = None, status: dict[str, str] | None = None) -> str:
     skipped, changes = skipped or [], changes or []
     total = sum(p["estimated_impact"]["monthly_cost_delta_usd"] for p in proposals)
     lines = [
@@ -50,6 +69,8 @@ def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], re
         "Nothing was changed. These are proposals only.",
         "",
     ]
+    if decisions:
+        lines += _decisions_md(proposals, decisions, human or [], status or {})
     if proposals:
         lines += ["## Proposals", ""]
         for i, p in enumerate(proposals, 1):
@@ -80,13 +101,17 @@ def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], re
 
 def write_outputs(out_dir: Path, run_id: str, proposals: list[dict], unmanaged: list[dict],
                   rejected: list[dict], agent_stop: str, usage_table: str,
-                  skipped: list[dict] | None = None, changes: list[dict] | None = None) -> Path:
+                  skipped: list[dict] | None = None, changes: list[dict] | None = None,
+                  decisions: list[dict] | None = None, human: list[dict] | None = None,
+                  status: dict[str, str] | None = None) -> Path:
     folder = out_dir / run_id
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in (("proposals", proposals), ("unmanaged", unmanaged), ("rejected", rejected),
-                       ("skipped", skipped or [])):
+                       ("skipped", skipped or []), ("decisions", {"rules": decisions or [], "human": human or [],
+                                                                   "status": status or {}})):
         (folder / f"{name}.json").write_text(scrub(json.dumps(data, indent=2, default=str)), encoding="utf-8")
     (folder / "summary.md").write_text(
-        render_summary(run_id, proposals, unmanaged, rejected, agent_stop, usage_table, skipped, changes),
+        render_summary(run_id, proposals, unmanaged, rejected, agent_stop, usage_table, skipped, changes,
+                       decisions, human, status),
         encoding="utf-8")
     return folder
