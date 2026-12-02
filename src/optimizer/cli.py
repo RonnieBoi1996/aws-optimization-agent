@@ -55,6 +55,10 @@ def main(argv: list[str] | None = None) -> int:
     aud.add_argument("--days", type=int, default=7)
     aud.add_argument("--since", type=lambda v: datetime.fromisoformat(v).astimezone(timezone.utc),
                      help="Ignore events before this time (ISO, e.g. 2026-11-26T00:00:00Z)")
+    mon = sub.add_parser("monitoring", help="Local Grafana + Postgres + Tempo (monitoring/): up, down, status")
+    mon.add_argument("action", choices=["up", "down", "status"])
+    ing = sub.add_parser("ingest", help="Load runs/*.jsonl into the monitoring DB (also automatic after runs)")
+    ing.add_argument("--github", action="store_true", help="Also: the agent's PRs (merged, applied, CI steps)")
     sub.add_parser("keygen", help="Create the key that opens scheduled runs' results; prints the public key")
     sl = sub.add_parser("seal", help="(CI) Encrypt runs/ and out/ with the public key in $RESULTS_PUBLIC_KEY")
     sl.add_argument("--out", required=True)
@@ -82,6 +86,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "audit-writes":
             from optimizer.audit import run_audit
             return run_audit(args.days, args.since)
+        if args.command in ("monitoring", "ingest"):
+            from optimizer.config import load_config
+            from optimizer.monitoring import ingest, run_monitoring
+            cfg = load_config()
+            if args.command == "monitoring":
+                return run_monitoring(args.action, cfg)
+            print(f"Ingested: {ingest(cfg, github=args.github)}")
+            return 0
         if args.command == "keygen":
             from optimizer.seal import DEFAULT_KEY, keygen
             pub = keygen()
@@ -113,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
             cfg = load_config()
             got = fetch_runs(f"{cfg.github.owner}/aws-optimization-agent", REPO_ROOT, args.limit)
             print(f"Opened {len(got)} scheduled run(s) into runs/ and out/" + (f": {got}" if got else ""))
+            from optimizer.monitoring import auto_ingest
+            auto_ingest(cfg)
             return 0
         if args.command == "pr":
             from optimizer.run import open_pr

@@ -218,7 +218,10 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
                  mcp_servers=replay_servers(scenario), tag_map=scenario.resources)
     run_log.event("run_start", mode="replay", scenario=scenario.id, agents=cfg.agents, synthesize=False)
     if reviewer is None:
-        final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
+        from optimizer.tracing import attach_run_log, tracer
+        attach_run_log(run_log)
+        with tracer.start_as_current_span("run", attributes={"run_id": run_id, "scenario": scenario.id}):
+            final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
     else:
         from optimizer.run import drive
         rt.gate = True
@@ -293,4 +296,6 @@ def run_replay(names: list[str] | None, repeat: int, gate: bool = False) -> int:
     report = config.resolve(config.paths.out_dir) / f"replay-{stamp}.md"
     report.write_text(f"# Replay eval {stamp}\n\nEstimated model cost: ${total:.2f}\n\n{text}", encoding="utf-8")
     print(f"\n{text}\nEstimated model cost: ${total:.2f}\nSaved: {report}")
+    from optimizer.monitoring import auto_ingest
+    auto_ingest(config)  # eval scores over time, on the Quality dashboard
     return 0 if ok else 1

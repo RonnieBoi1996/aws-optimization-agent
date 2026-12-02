@@ -1,0 +1,758 @@
+{
+  "uid": "optimizer-quality",
+  "title": "Optimizer: quality and safety",
+  "description": "Eval scores, decisions and overrides, safety signals that must stay at 0, agent PR pipeline.",
+  "tags": [
+    "optimizer"
+  ],
+  "editable": false,
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "timezone": "browser",
+  "panels": [
+    {
+      "type": "row",
+      "title": "Agent quality (evals)",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Replay eval: precision and recall per scenario",
+      "description": "From `optimizer eval --replay` and live `optimizer eval`. A drop means the agents changed for the worse.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT e.ts AS time, e.scenario || ' precision' AS metric, e.precision AS value FROM evals e WHERE $__timeFilter(e.ts) AND e.precision IS NOT NULL ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT e.ts AS time, e.scenario || ' recall' AS metric, e.recall AS value FROM evals e WHERE $__timeFilter(e.ts) AND e.recall IS NOT NULL ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "pointSize": 6,
+            "showPoints": "always",
+            "stacking": {
+              "mode": "none"
+            },
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 14,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Eval runs",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT e.ts AS time, e.scenario, e.tp, e.fp, e.fn, e.wrong_decisions AS \"wrong rule\", e.passed FROM evals e WHERE $__timeFilter(e.ts) ORDER BY e.ts DESC LIMIT 30",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 14,
+        "y": 1,
+        "w": 10,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Decisions",
+      "collapsed": false,
+      "panels": [],
+      "id": 4,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "table",
+      "title": "Acceptance per agent",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT split_part(d.proposal_id, '-', 1) AS agent, count(*) AS decided, round(avg((d.final_status = 'approved')::int) * 100) AS \"approved %\", sum((d.final_status = 'dropped')::int) AS dropped, sum((d.final_status = 'rejected')::int) AS rejected, sum((d.final_status = 'pending')::int) AS pending FROM decisions d JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) GROUP BY 1",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 8,
+        "h": 7
+      }
+    },
+    {
+      "type": "table",
+      "title": "Your overrides per rule",
+      "description": "A high override rate on a rule means its thresholds need tuning.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT d.rule, count(*) AS \"you decided\", sum(d.override::int) AS overrides, round(avg(d.override::int) * 100) AS \"override %\" FROM decisions d JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND d.human_choice IS NOT NULL AND d.human_choice <> 'snooze' AND $__timeFilter(r.started_at) GROUP BY 1 ORDER BY 1",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 8,
+        "y": 10,
+        "w": 8,
+        "h": 7
+      }
+    },
+    {
+      "type": "table",
+      "title": "Rule outcomes",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT d.rule, d.outcome, count(*) AS n FROM decisions d JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) GROUP BY 1, 2 ORDER BY 1, 3 DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 16,
+        "y": 10,
+        "w": 8,
+        "h": 7
+      }
+    },
+    {
+      "type": "table",
+      "title": "Waiting for you (pending escalations)",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT p.ts AS proposed, p.agent, p.service, split_part(p.resource_arn, ':', 6) AS resource, p.rule, round(extract(epoch FROM now() - p.ts) / 86400) AS \"age days\" FROM v_latest_proposal p WHERE p.final_status = 'pending' ORDER BY p.ts",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 7
+      }
+    },
+    {
+      "type": "row",
+      "title": "Safety and pipeline",
+      "collapsed": false,
+      "panels": [],
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Agent write calls (must be 0)",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT succeeded FROM write_audits ORDER BY checked_at DESC LIMIT 1",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Denied write attempts",
+      "description": "Blocked, but something tried. The 4 on 2026-11-25 were the M1 boundary test.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT denied FROM write_audits ORDER BY checked_at DESC LIMIT 1",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 4,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Invented / deleted ARNs",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT count(*) FROM validation_failures v JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND v.reason LIKE '%not found%' AND $__timeFilter(r.started_at)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 8,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Protected resources proposed (R1)",
+      "description": "Should stay 0: an agent proposing a protected resource ignored its instructions.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT (SELECT count(*) FROM decisions d JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND d.rule = 'R1' AND $__timeFilter(r.started_at)) + (SELECT count(*) FROM validation_failures v JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND v.reason LIKE 'protected%' AND $__timeFilter(r.started_at))",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 12,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Agent errors",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT count(*) FROM agent_runs a JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND a.failed AND $__timeFilter(r.started_at)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 16,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Validation failure rate",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT (SELECT count(*) FROM validation_failures v JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at))::numeric / nullif((SELECT count(*) FROM validation_failures v JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at)) + (SELECT count(*) FROM proposals p JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at)), 0)",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 20,
+        "y": 25,
+        "w": 4,
+        "h": 5
+      }
+    },
+    {
+      "type": "table",
+      "title": "Agent PRs",
+      "description": "From `optimizer ingest --github`.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT a.created_at AS opened, a.repo, a.number AS pr, a.state, a.merged_at AS merged, a.applied, a.proposal_id FROM agent_prs a ORDER BY a.created_at DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 14,
+        "h": 7
+      }
+    },
+    {
+      "type": "table",
+      "title": "CI failures per step (agent PRs)",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT step, count(*) AS runs, sum((conclusion NOT IN ('success', 'neutral'))::int) AS failed FROM pr_checks GROUP BY 1 ORDER BY 3 DESC, 1",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 17,
+      "gridPos": {
+        "x": 14,
+        "y": 30,
+        "w": 10,
+        "h": 7
+      }
+    },
+    {
+      "type": "table",
+      "title": "Validation failures",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "optimizer-pg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "optimizer-pg"
+          },
+          "rawSql": "SELECT v.ts AS time, v.agent, v.reason FROM validation_failures v JOIN runs r USING (run_id) WHERE r.mode IS DISTINCT FROM 'replay' AND $__timeFilter(r.started_at) ORDER BY v.ts DESC LIMIT 50",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 7
+      }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -27,6 +28,7 @@ import anthropic
 
 from optimizer.config import Config, ModelConfig, Pricing
 from optimizer.logging_setup import RunLog
+from optimizer.tracing import tracer
 
 log = logging.getLogger(__name__)
 
@@ -224,11 +226,20 @@ class LLM:
         model = self.model(role)
         request = build_request(model, prefix, task, history)
 
-        if model.refusal_fallback:
-            response = self.client.beta.messages.create(
-                **request, betas=[FALLBACK_BETA], fallbacks="default")
-        else:
-            response = self.client.messages.create(**request)
+        started = time.monotonic()
+        with tracer.start_as_current_span(f"llm.{agent}") as span:
+            if model.refusal_fallback:
+                response = self.client.beta.messages.create(
+                    **request, betas=[FALLBACK_BETA], fallbacks="default")
+            else:
+                response = self.client.messages.create(**request)
+            span.set_attributes({
+                "agent": agent, "model": response.model, "stop_reason": str(response.stop_reason),
+                "input_tokens": response.usage.input_tokens or 0,
+                "cache_creation_input_tokens": response.usage.cache_creation_input_tokens or 0,
+                "cache_read_input_tokens": response.usage.cache_read_input_tokens or 0,
+                "output_tokens": response.usage.output_tokens or 0})
+        duration_ms = round((time.monotonic() - started) * 1000, 1)
 
         # Price by the model that actually answered (a fallback may have served it).
         agent_usage = self.usage.record(agent, response.model, response.usage)
@@ -247,6 +258,6 @@ class LLM:
                 input_tokens=response.usage.input_tokens,
                 cache_creation_input_tokens=response.usage.cache_creation_input_tokens,
                 cache_read_input_tokens=response.usage.cache_read_input_tokens,
-                output_tokens=response.usage.output_tokens,
+                output_tokens=response.usage.output_tokens, duration_ms=duration_ms,
                 agent_cache_hit_ratio=round(agent_usage.cache_hit_ratio, 4))
         return response
