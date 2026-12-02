@@ -1,5 +1,12 @@
 # evals/: does the agent find what it should, and only that?
 
+Two ways to run it:
+
+- **Replay** ([replay/](replay/README.md)): recorded AWS data, no AWS, ~$0.10 a
+  scenario. The default for testing the agents' judgement.
+- **Live** (this page): the seeded sandbox in the real account. A smoke test for
+  when tools or AWS APIs change.
+
 [cases.yaml](cases.yaml) is the ground truth for the fixtures seeded by
 [sandbox/fixtures.tf](../sandbox/fixtures.tf) (cost) and [sandbox/iam.tf](../sandbox/iam.tf) (IAM). Each case names a resource by its
 `eval_case` tag, so no account IDs or resource IDs are committed.

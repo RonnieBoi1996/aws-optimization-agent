@@ -1,0 +1,273 @@
+"""`optimizer eval --replay`: run the real agents on recorded AWS data. No AWS at all.
+
+Why: the live sandbox eval needs real resources and up to two days of metrics
+per cycle. Most of what we want to test is the model's judgement given the
+data ("propose this volume, skip that one because of the post-mortem"), and
+that doesn't need live AWS. A replay scenario fixes the data, so every run sees
+identical inputs and a changed result means the agent changed.
+
+What's real and what's recorded:
+  real      the model, prompts, graph, context/ docs, validation, protections, scoring
+  recorded  what the aws-insights tools return, the account's tags, which ARNs exist
+
+The recorded outputs go through the same build_server as live runs, so the tool
+names and descriptions the model sees are byte-identical. What replay can't
+catch is AWS behaving differently from what we recorded (e.g. Compute Optimizer
+sizing for peak CPU): that's what the occasional live run is for.
+
+A scenario is one YAML file in evals/replay/ (format in evals/replay/README.md).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from optimizer.config import ACCOUNT_ID_ENV, REPO_ROOT, Config
+from optimizer.evals import (EVAL_TAG, FIXTURE_TYPES, SANDBOX_TAG, Case, EvalResult, SandboxInventory,
+                             Seeded, render, score)
+
+log = logging.getLogger(__name__)
+
+SCENARIO_DIR = REPO_ROOT / "evals" / "replay"
+FAKE_ACCOUNT = "111122223333"  # AWS's documentation account ID; never a real one (public repo)
+
+# The tools whose output depends on an argument; the scenario keys outputs by it.
+KEYED_ARG = {"get_role_permissions": "role_arn", "get_unused_permissions": "role_arn"}
+# Computed, not recorded: the agent validates a policy it just wrote, which can't be recorded.
+COMPUTED = {"get_policy_validation"}
+TOOL_NAMES = {
+    "cost": {"get_idle_ec2", "get_unattached_ebs", "get_rightsizing_recommendations",
+             "get_storage_class_candidates", "get_cost_by_service"},
+    "iam": {"list_roles_summary", "get_role_permissions", "get_policy_validation", "get_unused_permissions"},
+}
+
+
+# --------------------------------------------------------------------------- #
+# Scenario files
+# --------------------------------------------------------------------------- #
+
+class Scenario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[1]
+    id: str = Field(pattern=r"^[a-z0-9-]+$")
+    description: str
+    account_id: str = Field(default=FAKE_ACCOUNT, pattern=r"^\d{12}$")
+    region: str = "eu-west-1"
+    agents: list[Literal["cost", "iam"]] = ["cost", "iam"]
+    context_dir: str = "context"            # relative to the repo root
+    resources: dict[str, dict[str, str]]    # ARN -> tags. Every ARN listed "exists".
+    tools: dict[str, Any]                   # tool name -> output, or {"by_arg": {value: output}}
+    cases: list[Case]
+
+    @field_validator("tools")
+    @classmethod
+    def _known_tools(cls, v: dict) -> dict:
+        known = set().union(*TOOL_NAMES.values())
+        if unknown := set(v) - known:
+            raise ValueError(f"unknown tools: {sorted(unknown)}")
+        if computed := set(v) & COMPUTED:
+            raise ValueError(f"{sorted(computed)} is computed during replay, don't record it")
+        return v
+
+
+# {{now}}, {{now-14d}}, {{now-6h}}: times relative to when the replay runs, so a
+# scenario written today still looks current next month (validation rejects
+# evidence dated in the future, and the agent sees the current time).
+_TIME = re.compile(r"\{\{now(?:-(\d+)([dh]))?\}\}")
+
+
+def _expand_times(obj: Any, now: datetime) -> Any:
+    if isinstance(obj, str):
+        def sub(m: re.Match) -> str:
+            n, unit = m.group(1), m.group(2)
+            delta = timedelta(days=int(n)) if unit == "d" else timedelta(hours=int(n)) if unit == "h" else timedelta()
+            return (now - delta).isoformat()
+        return _TIME.sub(sub, obj)
+    if isinstance(obj, dict):
+        return {k: _expand_times(v, now) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_expand_times(v, now) for v in obj]
+    return obj
+
+
+def load_scenario(path: Path, now: datetime | None = None) -> Scenario:
+    now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
+    with open(path, encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    sc = Scenario.model_validate(_expand_times(raw, now))
+    # The agent must never see the answer. Live tools strip eval_case (IAC_TAG_KEYS);
+    # a hand-written output could leak it, so refuse.
+    if EVAL_TAG in json.dumps(sc.tools):
+        raise ValueError(f"{path}: tool outputs mention '{EVAL_TAG}'; that gives the answer away")
+    case_tags = {t[EVAL_TAG] for t in sc.resources.values() if EVAL_TAG in t}
+    if missing := {c.id for c in sc.cases} - case_tags:
+        raise ValueError(f"{path}: cases with no resource tagged {EVAL_TAG}=<id>: {sorted(missing)}")
+    if extra := {t for t in case_tags if t not in {c.id for c in sc.cases}}:
+        raise ValueError(f"{path}: resources tagged with unknown cases: {sorted(extra)}")
+    if bad := [c.id for c in sc.cases if c.agent not in sc.agents]:
+        raise ValueError(f"{path}: cases for agents this scenario doesn't run: {bad}")
+    return sc
+
+
+def scenario_paths(names: list[str] | None = None) -> list[Path]:
+    paths = sorted(SCENARIO_DIR.glob("*.yaml"))
+    if names:
+        by_id = {p.stem: p for p in paths}
+        if unknown := [n for n in names if n not in by_id]:
+            raise RuntimeError(f"no scenario named {unknown} in {SCENARIO_DIR} (have: {sorted(by_id)})")
+        paths = [by_id[n] for n in names]
+    if not paths:
+        raise RuntimeError(f"no scenarios in {SCENARIO_DIR}")
+    return paths
+
+
+# --------------------------------------------------------------------------- #
+# The replay backend: same method names as LiveCostTools / LiveIamTools
+# --------------------------------------------------------------------------- #
+
+class _NoFindingsAnalyzer:
+    """Stand-in for Access Analyzer's ValidatePolicy: no findings. Our own
+    breadth check (the part that actually flags wildcards) still runs for real."""
+
+    def validate_policy(self, **_: Any) -> dict:
+        return {"findings": []}
+
+
+class ReplayTools:
+    def __init__(self, scenario: Scenario):
+        self.scenario = scenario
+
+    def get_policy_validation(self, policy_json: str, policy_type: str) -> dict:
+        from optimizer.insights.iam_tools import IamClients, get_policy_validation
+        return get_policy_validation(IamClients(iam=None, access_analyzer=_NoFindingsAnalyzer()),
+                                     policy_json, policy_type)
+
+    def __getattr__(self, tool: str):
+        if tool.startswith("_"):
+            raise AttributeError(tool)
+
+        def reply(**kwargs: Any) -> dict:
+            if tool not in self.scenario.tools:
+                raise RuntimeError(f"replay scenario '{self.scenario.id}' has no recorded output for {tool}")
+            out = self.scenario.tools[tool]
+            if isinstance(out, dict) and "by_arg" in out:
+                key = kwargs.get(KEYED_ARG.get(tool, ""))
+                if key not in out["by_arg"]:
+                    # What the live tool does for a resource that doesn't exist: an AWS error.
+                    raise RuntimeError(f"NoSuchEntity: {key} not found")
+                return out["by_arg"][key]
+            return out
+        return reply
+
+
+def replay_servers(scenario: Scenario) -> dict[str, Any]:
+    from optimizer.insights import cost_server, iam_server
+    tools = ReplayTools(scenario)
+    builders = {"cost": cost_server.build_server, "iam": iam_server.build_server}
+    return {a: builders[a](tools) for a in scenario.agents}
+
+
+def inventory(scenario: Scenario) -> SandboxInventory:
+    """Same shape as evals.find_seeded, from the scenario instead of AWS.
+    created=None: data age doesn't apply, the recorded data is whatever it is."""
+    by_case = {t[EVAL_TAG]: Seeded(arn=a, created=None) for a, t in scenario.resources.items()
+               if EVAL_TAG in t and any(k in a for k in FIXTURE_TYPES)}
+    sandbox = {a for a, t in scenario.resources.items() if t.get(SANDBOX_TAG[0]) == SANDBOX_TAG[1]}
+    return SandboxInventory(by_case=by_case, sandbox_arns=sandbox | {s.arn for s in by_case.values()})
+
+
+# --------------------------------------------------------------------------- #
+# Running
+# --------------------------------------------------------------------------- #
+
+def run_scenario(config: Config, scenario: Scenario, client: Any = None) -> tuple[EvalResult, float]:
+    """One shadow run of the graph on the scenario, scored. Returns (result, est. USD).
+    `client`: a stand-in Anthropic client for tests; normally the real one."""
+    from optimizer.graph import Runtime, build_graph
+    from optimizer.llm import LLM
+    from optimizer.logging_setup import RunLog, new_run_id
+
+    cfg = config.model_copy(update={
+        "aws": config.aws.model_copy(update={"account_id": scenario.account_id, "region": scenario.region}),
+        "agents": list(scenario.agents),
+        "paths": config.paths.model_copy(update={"context_dir": scenario.context_dir}),
+    })
+    run_id = new_run_id()
+    run_log = RunLog(cfg.resolve(cfg.paths.runs_dir), run_id)
+    llm = LLM(cfg, run_log=run_log, client=client)
+    rt = Runtime(config=cfg, llm=llm, run_log=run_log, tagging=None,
+                 exists=lambda arn: arn in scenario.resources,
+                 mcp_servers=replay_servers(scenario), tag_map=scenario.resources)
+    run_log.event("run_start", mode="replay", scenario=scenario.id, agents=cfg.agents, synthesize=False)
+    final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
+    run_log.event("run_end", usage=llm.usage.as_dict(), proposals=len(final["proposals"]))
+
+    folder = Path(final["output_dir"])
+    skipped = json.loads((folder / "skipped.json").read_text()) if (folder / "skipped.json").exists() else []
+    result = score(scenario.cases, inventory(scenario), run_id, final["proposals"], final["unmanaged"],
+                   final["rejected"], skipped)
+    (folder / "eval.json").write_text(json.dumps({"scenario": scenario.id, **result.as_dict()},
+                                                 indent=2, default=str), encoding="utf-8")
+    (folder / "eval.md").write_text(f"Replay scenario: `{scenario.id}`\n\n" + render(result), encoding="utf-8")
+    cost = sum(u.est_usd for u in llm.usage.per_agent.values())
+    return result, cost
+
+
+def summarize(runs: dict[str, list[EvalResult]]) -> tuple[str, bool]:
+    """Per case: how often each outcome happened across repeats."""
+    lines, ok = [], True
+    for sid, results in runs.items():
+        passed = sum(r.passed for r in results)
+        ok &= passed == len(results)
+        lines += [f"## {sid}: {passed}/{len(results)} runs passed", "",
+                  "| Case | Expect | Outcomes |", "| --- | --- | --- |"]
+        outcomes: dict[tuple[str, str], Counter] = {}
+        for r in results:
+            for c in r.results + r.unexpected:
+                outcomes.setdefault((c.case, c.expect), Counter())[c.outcome] += 1
+        for (case, expect), cnt in outcomes.items():
+            lines.append(f"| {case} | {expect} | " + ", ".join(f"{o} {n}/{len(results)}" for o, n in cnt.items()) + " |")
+        lines += ["", "Runs: " + ", ".join(f"`{r.run_id}`" for r in results), ""]
+    return "\n".join(lines), ok
+
+
+def run_replay(names: list[str] | None, repeat: int) -> int:
+    from optimizer.config import load_config
+    from optimizer.logging_setup import setup_logging
+    from optimizer.tracing import setup_tracing
+
+    setup_logging()
+    setup_tracing()
+    # Replay never talks to AWS, so it doesn't need your account ID; config
+    # loading insists on one, and the scenario's fake ID replaces it anyway.
+    os.environ.setdefault(ACCOUNT_ID_ENV, FAKE_ACCOUNT)
+    config = load_config()
+    scenarios = [load_scenario(p) for p in scenario_paths(names)]  # all parse before any money is spent
+
+    runs: dict[str, list[EvalResult]] = {}
+    total = 0.0
+    for sc in scenarios:
+        for i in range(repeat):
+            print(f"\n=== replay {sc.id} ({i + 1}/{repeat}) ===")
+            result, cost = run_scenario(config, sc)
+            total += cost
+            runs.setdefault(sc.id, []).append(result)
+            print(render(result))
+
+    text, ok = summarize(runs)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    report = config.resolve(config.paths.out_dir) / f"replay-{stamp}.md"
+    report.write_text(f"# Replay eval {stamp}\n\nEstimated model cost: ${total:.2f}\n\n{text}", encoding="utf-8")
+    print(f"\n{text}\nEstimated model cost: ${total:.2f}\nSaved: {report}")
+    return 0 if ok else 1

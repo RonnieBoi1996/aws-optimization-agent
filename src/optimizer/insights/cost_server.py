@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
@@ -25,7 +26,32 @@ from optimizer.logging_setup import setup_logging
 log = logging.getLogger(__name__)
 
 
-def build_server(clients: Clients, account_id: str) -> MCPServer:
+class LiveCostTools:
+    """The real implementations: read-only AWS calls. The replay eval swaps in a
+    backend that returns recorded outputs (optimizer.replay), behind the same
+    build_server, so the tool list the model sees is identical in both."""
+
+    def __init__(self, clients: Clients, account_id: str):
+        self.clients, self.account_id = clients, account_id
+
+    def get_idle_ec2(self, days: int) -> dict:
+        return cost_tools.get_idle_ec2(self.clients, days)
+
+    def get_unattached_ebs(self) -> dict:
+        return cost_tools.get_unattached_ebs(self.clients, self.account_id)
+
+    def get_rightsizing_recommendations(self) -> dict:
+        return cost_tools.get_rightsizing_recommendations(self.clients)
+
+    def get_storage_class_candidates(self, bucket: str | None) -> dict:
+        return cost_tools.get_storage_class_candidates(self.clients, bucket)
+
+    def get_cost_by_service(self, days: int) -> dict:
+        return cost_tools.get_cost_by_service(self.clients, days)
+
+
+def build_server(tools: Any) -> MCPServer:
+    """`tools`: LiveCostTools, or the replay backend. Called with keyword arguments."""
     server = MCPServer("aws-insights-cost", instructions="Read-only AWS cost summaries.")
 
     @server.tool(description=(
@@ -33,33 +59,33 @@ def build_server(clients: Clients, account_id: str) -> MCPServer:
         "average CPU below 5%, peak hourly CPU below 20% and network below 5 MB/day. "
         "Returns metrics, IaC tags and an estimated on-demand monthly cost per instance."))
     def get_idle_ec2(days: int = 14) -> dict:
-        return cost_tools.get_idle_ec2(clients, days)
+        return tools.get_idle_ec2(days=days)
 
     @server.tool(description=(
         "EBS volumes not attached to any instance (status 'available'), with size, type, "
         "age, IaC tags and estimated monthly storage cost."))
     def get_unattached_ebs() -> dict:
-        return cost_tools.get_unattached_ebs(clients, account_id)
+        return tools.get_unattached_ebs()
 
     @server.tool(description=(
         "AWS Compute Optimizer EC2 rightsizing recommendations for over- or under-provisioned "
         "instances: current and recommended type, performance risk, estimated monthly savings "
         "and peak utilization."))
     def get_rightsizing_recommendations() -> dict:
-        return cost_tools.get_rightsizing_recommendations(clients)
+        return tools.get_rightsizing_recommendations()
 
     @server.tool(description=(
         "S3 buckets with at least 1 GB in STANDARD storage and no storage-class transition "
         "rule. Pass `bucket` to check one bucket, or omit it to check all buckets. Object "
         "contents and access patterns are not visible."))
     def get_storage_class_candidates(bucket: str | None = None) -> dict:
-        return cost_tools.get_storage_class_candidates(clients, bucket)
+        return tools.get_storage_class_candidates(bucket=bucket)
 
     @server.tool(description=(
         "Unblended cost per AWS service over the last `days` days (default 30), from Cost "
         "Explorer. Cached for 6 hours because every Cost Explorer request is billed."))
     def get_cost_by_service(days: int = 30) -> dict:
-        return cost_tools.get_cost_by_service(clients, days)
+        return tools.get_cost_by_service(days=days)
 
     return server
 
@@ -81,7 +107,7 @@ def main() -> int:
     setup_logging()  # stderr only: stdout carries the MCP protocol
     config = load_config()
     session = agent_session(config.aws.region, config.aws.account_id)  # exits if not agent role
-    server = build_server(clients_from_session(session, config.aws.region), config.aws.account_id)
+    server = build_server(LiveCostTools(clients_from_session(session, config.aws.region), config.aws.account_id))
     log.info("aws-insights-cost ready")
     server.run("stdio")
     return 0
