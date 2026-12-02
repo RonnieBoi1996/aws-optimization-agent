@@ -17,7 +17,7 @@ to this stack's state, so it can't widen its own permissions.
 | Role `view-only` | Your daily browsing role (`ViewOnlyAccess`) |
 | Policy `workload-boundary` | Every role created in infra-live must carry it. Blocks IAM writes, org/account changes, the state and audit buckets, and the detection resources |
 | CloudTrail trail + bucket | Multi-region management events. EventBridge needs an active trail. Logs expire after 90 days |
-| EventBridge → SNS, in eu-west-1 **and** us-east-1 | Emails you when `optimizer-agent-read`, `tf-plan` or `view-only` makes any write call (even a denied one). IAM/STS events arrive in us-east-1 |
+| EventBridge → SNS, in eu-west-1 **and** us-east-1 | Emails you when `optimizer-agent-read`, `tf-plan` or `view-only` makes any write call (even a denied one). IAM/STS events arrive in us-east-1. S3 *object* writes are data events, which the trail logs only for `optimizer-agent-read` and `view-only` (advanced event selector; `tf-plan` legitimately writes lock files) |
 | Compute Optimizer opt-in | Free tier. The Cost agent reads its recommendations |
 | S3 bucket `optimizer-ledger-<account>-eu-west-1` + role `optimizer-ledger-writer` | Decision memory (rule R0): one JSON object compiled by `optimizer ledger sync`. Only the writer role can write it (bucket policy), only your SSO admin role can assume the writer, and `optimizer-agent-read` may read that one object and no other |
 

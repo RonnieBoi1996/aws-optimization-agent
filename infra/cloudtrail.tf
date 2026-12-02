@@ -136,5 +136,46 @@ resource "aws_cloudtrail" "main" {
   include_global_service_events = true # IAM, STS etc. (delivered in us-east-1)
   enable_log_file_validation    = true # detect edited/deleted log files
 
+  # 1. ALL management events, reads and writes, as before. With advanced selectors this
+  #    has to be listed explicitly, or management events would stop being logged.
+  advanced_event_selector {
+    name = "All management events"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Management"]
+    }
+  }
+
+  # 2. S3 object WRITES (PutObject, DeleteObject, ...) by the roles that must never write.
+  #    These are "data events", which a trail doesn't log by default, so a denied write to
+  #    e.g. the decision ledger produced no event and no alert. Logged here, they reach the
+  #    same EventBridge rule (detection.tf) and email you. Filtered by who made the call,
+  #    so the volume is ~0 (cost: $0.10 per 100,000 events).
+  #    tf-plan is NOT listed: it writes Terraform lock files on every PR plan, legitimately.
+  advanced_event_selector {
+    name = "S3 object writes by read-only roles"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Data"]
+    }
+    field_selector {
+      field  = "resources.type"
+      equals = ["AWS::S3::Object"]
+    }
+    field_selector {
+      field  = "readOnly"
+      equals = ["false"]
+    }
+    field_selector {
+      field       = "userIdentity.arn"
+      starts_with = [for name in local.never_write_role_names : "arn:${local.partition}:sts::${local.account_id}:assumed-role/${name}/"]
+    }
+  }
+
   depends_on = [aws_s3_bucket_policy.cloudtrail]
+}
+
+locals {
+  # Roles whose S3 object writes are logged as data events (and so alerted on).
+  never_write_role_names = ["optimizer-agent-read", "view-only"]
 }

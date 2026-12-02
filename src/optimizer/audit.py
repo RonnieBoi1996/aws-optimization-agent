@@ -16,6 +16,11 @@ Run it as view-only, never as the agent (which can't read CloudTrail anyway):
 
 Regions: CloudTrail records each call in the region it was made in, and global
 services (IAM, STS) in us-east-1, so both are checked.
+
+Limit: LookupEvents only returns MANAGEMENT events. S3 object writes (data events) by
+the agent or view-only are logged by the trail too (infra/cloudtrail.tf) and DO trigger
+the real-time alert email, but they don't show up here. They're in the trail's log
+files in the cloudtrail-<account>-<region> bucket.
 """
 
 from __future__ import annotations
