@@ -30,3 +30,6 @@ backend.hcl
 
 # Local API response cache (Cost Explorer, Pricing)
 .cache/
+
+# Build artifacts (Lambda zips made by archive_file)
+.build/

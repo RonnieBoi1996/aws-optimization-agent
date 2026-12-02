@@ -1,8 +1,8 @@
 """The LangGraph workflow:
 
-                  +-> cost_agent -+
-    load_context -+                +-> validate -> conflict_detect -> rule_engine
-                  +-> iam_agent  -+
+                  +-> cost_agent    -+
+    load_context -+-> iam_agent     -+-> validate -> conflict_detect -> rule_engine
+                  +-> latency_agent -+
                                         -> human_gate -> synthesize -> write_output
 
 The agents run in parallel (config `agents`), each with only its own tools.
@@ -33,6 +33,7 @@ from langgraph.graph import END, START, StateGraph
 
 from optimizer.agents.cost import run_cost_agent
 from optimizer.agents.iam import run_iam_agent
+from optimizer.agents.latency import run_latency_agent
 from optimizer.config import Config
 from optimizer.context import DEFAULT_SERVICE, LoadedContext, ServiceContext, fetch_tag_map, load_context
 from optimizer.llm import LLM
@@ -89,7 +90,7 @@ def _ctx_from_state(state: RunState) -> LoadedContext:
     return LoadedContext(tag_map=state["tag_map"], services=services, context_text=state["context_text"])
 
 
-AGENT_RUNNERS = {"cost": run_cost_agent, "iam": run_iam_agent}
+AGENT_RUNNERS = {"cost": run_cost_agent, "iam": run_iam_agent, "latency": run_latency_agent}
 
 
 def _rule_context(cfg: Config, state: RunState):

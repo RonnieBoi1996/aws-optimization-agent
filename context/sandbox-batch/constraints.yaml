@@ -1,0 +1,9 @@
+# Batch worker (replay scenario "latency" only; not deployed). Background jobs.
+owner: RonnieBoi1996
+criticality: low
+sla_p99_ms: 2000
+multi_az_required: false
+dr_role: false
+do_not_touch: []
+notes: >
+  Processes queued jobs. Nobody waits on it interactively; 2 s is plenty.

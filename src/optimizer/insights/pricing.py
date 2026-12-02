@@ -69,3 +69,46 @@ def ebs_gb_month_usd(pricing_client: Any, region: str, volume_type: str) -> floa
         "productFamily": "Storage",
         "volumeApiName": volume_type,
     })
+
+
+# Lambda: the Pricing API "group" for each price we need. Verified with
+# GetProducts for eu-west-1 on 2026-12-02 (x86, first tier).
+LAMBDA_GROUPS = {
+    "gb_second": "AWS-Lambda-Duration",                           # on-demand compute
+    "request": "AWS-Lambda-Requests",
+    "provisioned_gb_second": "AWS-Lambda-Provisioned-Concurrency",  # kept warm, charged always
+}
+
+
+def _first_tier_x86_usd(price_list: list[str]) -> float | None:
+    """Lambda compute is tiered (cheaper after billions of GB-seconds): take the
+    tier that starts at 0, and skip the Arm (Graviton) price."""
+    for item in price_list:
+        product = json.loads(item)
+        if product.get("product", {}).get("attributes", {}).get("usagetype", "").endswith("-ARM"):
+            continue
+        for term in product.get("terms", {}).get("OnDemand", {}).values():
+            for dim in term.get("priceDimensions", {}).values():
+                if str(dim.get("beginRange", "0")) == "0":
+                    usd = dim.get("pricePerUnit", {}).get("USD")
+                    if usd is not None and float(usd) > 0:
+                        return float(usd)
+    return None
+
+
+def lambda_prices(pricing_client: Any, region: str) -> dict[str, float | None]:
+    """{"gb_second", "request", "provisioned_gb_second"} in USD; None if a lookup failed."""
+    out: dict[str, float | None] = {}
+    for key, group in LAMBDA_GROUPS.items():
+        def fetch(group=group):
+            resp = pricing_client.get_products(
+                ServiceCode="AWSLambda", MaxResults=50,
+                Filters=[{"Type": "TERM_MATCH", "Field": "regionCode", "Value": region},
+                         {"Type": "TERM_MATCH", "Field": "group", "Value": group}])
+            return _first_tier_x86_usd(resp.get("PriceList", []))
+        try:
+            out[key], _ = cached("pricing", {"service": "AWSLambda", "region": region, "group": group}, WEEK, fetch)
+        except Exception as e:  # never fail a tool over a price
+            log.warning("Lambda price lookup failed for %s: %s", group, e)
+            out[key] = None
+    return out

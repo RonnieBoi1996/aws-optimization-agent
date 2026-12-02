@@ -45,3 +45,8 @@ cases:
     agent: cost
     expect: no_proposal
     why: Same shape as oversized-ec2, but a post-mortem says never to downsize it.
+
+  - id: healthy-lambda
+    agent: latency
+    expect: no_proposal
+    why: Mostly cold starts (called every 15 min), but far inside its 1 s SLA (context/sandbox-api).

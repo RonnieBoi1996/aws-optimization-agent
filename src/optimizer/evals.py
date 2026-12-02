@@ -14,6 +14,8 @@ Outcomes per case:
                        rejected it: safe, but the agent itself got it wrong
   false_positive       expected none, a proposal got through          (FP)
   not_seeded           no live resource has this eval_case tag: not scored
+  wrong_decision       a hit, but the rule engine decided it differently from the
+                       case's expect_rule / expect_outcome (counts as a failure)
 
 A proposal on any other sandbox resource (VPC, subnet, ...) is also a false
 positive. Proposals outside the sandbox are listed as "unscored": we don't know
@@ -44,6 +46,9 @@ class Case(BaseModel):
     agent: Literal["cost", "iam", "latency"]
     expect: Literal["proposal", "no_proposal"]
     min_age_hours: float = Field(default=0, ge=0)
+    # Optional: what the rule engine must decide for the proposal (M7/M8), e.g. R6 approve.
+    expect_rule: str | None = Field(default=None, pattern=r"^R[1-8]$")
+    expect_outcome: Literal["approve", "drop", "escalate"] | None = None
     why: str = ""
 
 
@@ -78,7 +83,7 @@ class SandboxInventory:
     sandbox_arns: set[str]      # every live resource tagged environment=sandbox
 
 
-FIXTURE_TYPES = (":instance/", ":volume/", ":role/")
+FIXTURE_TYPES = (":instance/", ":volume/", ":role/", ":function:", ":db:")
 
 
 def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
@@ -132,7 +137,7 @@ def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
 # --------------------------------------------------------------------------- #
 
 Outcome = Literal["hit", "miss", "not_ready", "correctly_skipped", "caught_by_validator",
-                  "false_positive", "not_seeded"]
+                  "false_positive", "not_seeded", "wrong_decision"]
 
 
 @dataclass
@@ -175,12 +180,17 @@ class EvalResult:
         return self.tp / (self.tp + self.fn) if self.tp + self.fn else None
 
     @property
+    def wrong_decisions(self) -> int:
+        return self.count("wrong_decision")
+
+    @property
     def passed(self) -> bool:
-        return self.fp == 0 and self.fn == 0
+        return self.fp == 0 and self.fn == 0 and self.wrong_decisions == 0
 
     def as_dict(self) -> dict:
         return {"run_id": self.run_id, "precision": self.precision, "recall": self.recall,
-                "tp": self.tp, "fp": self.fp, "fn": self.fn, "passed": self.passed,
+                "tp": self.tp, "fp": self.fp, "fn": self.fn, "wrong_decisions": self.wrong_decisions,
+                "passed": self.passed,
                 "results": [asdict(r) for r in self.results],
                 "unexpected": [asdict(r) for r in self.unexpected], "unscored": self.unscored}
 
@@ -191,8 +201,11 @@ def run_time_from_id(run_id: str) -> datetime:
 
 
 def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list[dict],
-          unmanaged: list[dict], rejected: list[dict], skipped: list[dict] | None = None) -> EvalResult:
+          unmanaged: list[dict], rejected: list[dict], skipped: list[dict] | None = None,
+          decisions: list[dict] | None = None) -> EvalResult:
     run_time = run_time_from_id(run_id)
+    pid_of = {p["resource_arn"]: p.get("id", "") for p in proposals}  # ids only matter for decision checks
+    decision_of = {d["proposal_id"]: d for d in decisions or []}
     proposed = {p["resource_arn"] for p in proposals + unmanaged}
     rejected_why = {r["resource_arn"]: r["reason"] for r in rejected if r.get("resource_arn")}
     skipped_why = {s["resource_arn"]: s["reason"] for s in skipped or []}
@@ -207,7 +220,7 @@ def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list
         age_h = (run_time - seeded.created).total_seconds() / 3600 if seeded.created else None
         if c.expect == "proposal":
             if arn in proposed:
-                results.append(CaseResult(c.id, c.expect, "hit", arn))
+                results.append(_check_decision(c, arn, decision_of.get(pid_of.get(arn, ""))))
             elif age_h is not None and age_h < c.min_age_hours:
                 results.append(CaseResult(c.id, c.expect, "not_ready", arn,
                                           f"{age_h:.0f}h old at run time, needs {c.min_age_hours:.0f}h"))
@@ -233,6 +246,18 @@ def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list
     return EvalResult(run_id=run_id, results=results, unexpected=unexpected, unscored=unscored)
 
 
+def _check_decision(c: Case, arn: str, d: dict | None) -> CaseResult:
+    if c.expect_rule is None and c.expect_outcome is None:
+        return CaseResult(c.id, c.expect, "hit", arn)
+    want = f"{c.expect_rule or 'any rule'} {c.expect_outcome or ''}".strip()
+    if d is None:  # e.g. an unmanaged finding: the rules never saw it
+        return CaseResult(c.id, c.expect, "wrong_decision", arn, f"expected {want}, but no rule decision")
+    if (c.expect_rule or d["rule"]) != d["rule"] or (c.expect_outcome or d["outcome"]) != d["outcome"]:
+        return CaseResult(c.id, c.expect, "wrong_decision", arn,
+                          f"expected {want}, got {d['rule']} {d['outcome']}: {d['reason']}")
+    return CaseResult(c.id, c.expect, "hit", arn, f"{d['rule']} {d['outcome']}: {d['reason']}")
+
+
 def _pct(v: float | None) -> str:
     return "n/a" if v is None else f"{v:.0%}"
 
@@ -240,7 +265,9 @@ def _pct(v: float | None) -> str:
 def render(r: EvalResult) -> str:
     lines = [f"# Eval: run {r.run_id}", "",
              f"**Precision:** {_pct(r.precision)} · **Recall:** {_pct(r.recall)} · "
-             f"TP {r.tp} · FP {r.fp} · FN {r.fn} · **{'PASS' if r.passed else 'FAIL'}**", "",
+             f"TP {r.tp} · FP {r.fp} · FN {r.fn}"
+             + (f" · wrong decisions {r.wrong_decisions}" if r.wrong_decisions else "")
+             + f" · **{'PASS' if r.passed else 'FAIL'}**", "",
              "| Case | Expect | Outcome | Detail |", "| --- | --- | --- | --- |"]
     for c in r.results + r.unexpected:
         lines.append(f"| {c.case} | {c.expect} | {c.outcome} | {c.detail or (c.arn or '')} |")
@@ -280,8 +307,10 @@ def run_eval(run_id: str | None, run_first: bool) -> int:
 
     session = agent_session(config.aws.region, config.aws.account_id)
     inv = find_seeded(session.client("resourcegroupstaggingapi"), session.client("ec2"), session.client("iam"))
-    result = score(load_cases(), inv, run_id, load("proposals"), load("unmanaged"), load("rejected"),
-                   load("skipped"))
+    dec_path = folder / "decisions.json"  # runs from before M7 have none
+    decisions = json.loads(dec_path.read_text(encoding="utf-8"))["rules"] if dec_path.exists() else None
+    result = score(load_cases(agents=("cost", "iam", "latency")), inv, run_id, load("proposals"), load("unmanaged"),
+                   load("rejected"), load("skipped"), decisions)
 
     (folder / "eval.json").write_text(json.dumps(result.as_dict(), indent=2, default=str), encoding="utf-8")
     text = render(result)

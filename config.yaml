@@ -40,7 +40,7 @@ pricing_usd_per_mtok:
     cache_read: 0.10
 
 # Agents that run (in parallel) on every `optimizer run`.
-agents: [cost, iam]
+agents: [cost, iam, latency]
 
 guardrails:
   max_agent_turns: 10          # max model calls in one agent's tool loop

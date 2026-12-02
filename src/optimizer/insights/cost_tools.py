@@ -238,6 +238,77 @@ def get_rightsizing_recommendations(c: Clients) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# get_lambda_rightsizing (Compute Optimizer)
+# --------------------------------------------------------------------------- #
+
+def _unqualified(function_arn: str) -> str:
+    """arn:aws:lambda:<r>:<acct>:function:<name>[:<version>] -> without the version,
+    the form the tagging API and Terraform use."""
+    return ":".join(function_arn.split(":")[:7])
+
+
+def get_lambda_rightsizing(c: Clients) -> dict:
+    now = _now()
+    try:
+        recs, token = [], None
+        while True:
+            resp = c.compute_optimizer.get_lambda_function_recommendations(**({"nextToken": token} if token else {}))
+            recs.extend(resp.get("lambdaFunctionRecommendations", []))
+            token = resp.get("nextToken")
+            if not token:
+                break
+    except ClientError as e:
+        return _envelope(now, now, error=e.response["Error"]["Code"], recommendations=[])
+
+    out = []
+    for r in recs:
+        options = sorted(r.get("memorySizeRecommendationOptions", []), key=lambda o: o.get("rank", 99))
+        if r.get("finding") != "NotOptimized" or not options:
+            continue
+        top = options[0]
+        arn = _unqualified(r["functionArn"])
+        cur_avg = next((m["value"] for m in r.get("utilizationMetrics", [])
+                        if m["name"] == "Duration" and m["statistic"] == "Average"), None)
+        proj_avg = next((m["value"] for m in top.get("projectedUtilizationMetrics", [])
+                         if m["name"] == "Duration" and m["statistic"] == "Expected"), None)
+        days = int(r.get("lookbackPeriodInDays") or 14)
+        start = now - timedelta(days=days)
+        pts = c.cloudwatch.get_metric_statistics(
+            Namespace="AWS/Lambda", MetricName="Duration", StartTime=start, EndTime=now, Period=days * 86400,
+            Dimensions=[{"Name": "FunctionName", "Value": arn.split(":function:")[1]}],
+            ExtendedStatistics=["p99"]).get("Datapoints", [])
+        p99 = pts[0]["ExtendedStatistics"]["p99"] if pts else None
+        # Duration scales with CPU, and CPU with memory: assume P99 moves by the same
+        # ratio Compute Optimizer projects for the average. An estimate, labelled as one.
+        delta = round(p99 * (proj_avg / cur_avg - 1), 1) if p99 is not None and cur_avg and proj_avg else None
+        savings = (top.get("savingsOpportunity") or {}).get("estimatedMonthlySavings") or {}
+        out.append({
+            "arn": arn,
+            "finding_reasons": r.get("findingReasonCodes", []),
+            "current_memory_mb": r.get("currentMemorySize"),
+            "recommended_memory_mb": top.get("memorySize"),
+            "duration_avg_ms": _r2(cur_avg), "projected_duration_avg_ms": _r2(proj_avg),
+            "duration_p99_ms": _r2(p99), "projected_p99_delta_ms": delta,
+            "est_monthly_savings_usd": savings.get("value") if savings.get("currency", "USD") == "USD" else None,
+            "performance_risk": r.get("currentPerformanceRisk"),
+            "invocations": r.get("numberOfInvocations"),
+            "lookback_days": days,
+            "tags": {t["key"]: t["value"] for t in r.get("tags", []) if t.get("key") in IAC_TAG_KEYS},
+        })
+    items, truncated = _cap(out, key=lambda i: -(i["est_monthly_savings_usd"] or 0))
+    lookback = max((i["lookback_days"] for i in items), default=14)
+    return _envelope(now - timedelta(days=lookback), now, functions_checked=len(recs), recommendations=items,
+                     truncated=truncated,
+                     note="projected_p99_delta_ms assumes P99 changes by the same ratio as Compute Optimizer's "
+                          "projected average duration; it is an estimate. Lower memory = slower, so the delta is "
+                          "positive (P99 gets worse).")
+
+
+def _r2(v: float | None) -> float | None:
+    return None if v is None else round(float(v), 1)
+
+
+# --------------------------------------------------------------------------- #
 # get_storage_class_candidates
 # --------------------------------------------------------------------------- #
 

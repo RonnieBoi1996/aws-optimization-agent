@@ -11,7 +11,7 @@ from mcp import Client
 
 from optimizer.agents.base import SUBMIT_TOOL_NAME
 from optimizer.config import REPO_ROOT
-from optimizer.insights import cost_server, iam_server
+from optimizer.insights import cost_server, iam_server, latency_server
 from optimizer.replay import FAKE_ACCOUNT, ReplayTools, load_scenario, replay_servers, run_scenario, scenario_paths
 from test_cost_agent import block, config, msg, proposal  # noqa: F401
 
@@ -28,6 +28,9 @@ def test_committed_scenarios_load_and_use_the_fake_account(path):
     assert sc.account_id == FAKE_ACCOUNT  # public repo: never a real account
     assert (REPO_ROOT / sc.context_dir).is_dir()
     assert "{{" not in json.dumps(sc.tools)  # every time token expanded
+    # Every case resolves to a fixture the scorer can see (else it's silently "not_seeded").
+    from optimizer.replay import inventory
+    assert set(inventory(sc).by_case) == {c.id for c in sc.cases}
 
 
 async def _tool_defs(server):
@@ -37,12 +40,22 @@ async def _tool_defs(server):
 
 def test_replay_tools_are_identical_to_live_tools():
     """Same names, descriptions and schemas: the model can't tell replay from live."""
-    sc = load_scenario(BASELINE)
+    sc = load_scenario(BASELINE).model_copy(update={"agents": ["cost", "iam", "latency"]})
     replay = replay_servers(sc)
     live = {"cost": cost_server.build_server(cost_server.LiveCostTools(None, FAKE_ACCOUNT)),
-            "iam": iam_server.build_server(iam_server.LiveIamTools(None, False))}
-    for agent in ("cost", "iam"):
+            "iam": iam_server.build_server(iam_server.LiveIamTools(None, False)),
+            "latency": latency_server.build_server(latency_server.LiveLatencyTools(None))}
+    for agent in ("cost", "iam", "latency"):
         assert asyncio.run(_tool_defs(replay[agent])) == asyncio.run(_tool_defs(live[agent]))
+
+
+def test_keyed_replay_falls_back_to_default():
+    tools = ReplayTools(load_scenario(REPO_ROOT / "evals" / "replay" / "latency.yaml"))
+    assert tools.get_p99_by_service(service="sandbox-checkout", days=7)["worst_component_p99_ms"] == 140.2
+    assert tools.get_p99_by_service(service="no-such-service", days=7)["resources"] == []
+    by_name = tools.get_lambda_cold_starts(function="sandbox-checkout-handler", days=7)
+    by_arn = tools.get_lambda_cold_starts(function=by_name["function_arn"], days=7)
+    assert by_name == by_arn and by_name["cold_starts"]["rate_pct"] == 9.0
 
 
 def test_replay_backend_keys_by_argument_and_computes_validation():

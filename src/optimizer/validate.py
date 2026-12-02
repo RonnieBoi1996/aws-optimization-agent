@@ -29,7 +29,8 @@ ExistsFn = Callable[[str], bool | None]  # True / False / None = can't check thi
 CLOCK_SKEW = timedelta(minutes=10)
 
 
-def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None) -> ExistsFn:
+def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None, lambda_: Any = None,
+                   rds: Any = None) -> ExistsFn:
     """Existence checks using only actions on the agent role's allow-list."""
 
     def exists(arn: str) -> bool | None:
@@ -52,6 +53,12 @@ def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None) -> Exist
             if service == "iam" and iam is not None and resource.startswith("policy/"):
                 iam.get_policy(PolicyArn=arn)
                 return True
+            if service == "lambda" and lambda_ is not None and resource.startswith("function:"):
+                # Unqualified ARNs only: a proposal is about the function, not one version of it.
+                cfg = lambda_.get_function_configuration(FunctionName=arn)
+                return cfg["FunctionArn"] == arn
+            if service == "rds" and rds is not None and resource.startswith("db:"):
+                return bool(rds.describe_db_instances(DBInstanceIdentifier=resource.split(":", 1)[1])["DBInstances"])
         except ClientError as e:
             code = e.response["Error"]["Code"]
             if "NotFound" in code or code in ("NoSuchBucket", "InvalidVolumeID.Malformed",
