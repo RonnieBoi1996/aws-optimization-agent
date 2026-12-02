@@ -43,6 +43,9 @@ locals {
       "compute-optimizer:GetEC2InstanceRecommendations",
       "compute-optimizer:GetEnrollmentStatus",
       "compute-optimizer:GetLambdaFunctionRecommendations",
+      # Compute Optimizer checks these with the CALLER's permissions before returning
+      # Lambda recommendations (AccessDenied otherwise). Metadata only, no code.
+      "lambda:ListProvisionedConcurrencyConfigs",
       "ec2:DescribeInstanceTypes",
       "ec2:DescribeInstances",
       "ec2:DescribeVolumes",
