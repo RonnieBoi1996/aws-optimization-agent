@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "proposal_id": "iam-20261202T072207Z-934bd3-001",
+  "changes": [
+    {
+      "stack": "sandbox",
+      "address": "aws_iam_role_policy.reports_reader",
+      "actions": [
+        "update"
+      ]
+    }
+  ]
+}
