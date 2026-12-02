@@ -133,3 +133,15 @@ change from creating a role more powerful than `tf-apply` itself.
 2. Merge after review.
 3. Apply locally with your admin profile:
    `terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terraform apply tfplan`
+
+**The alert email must be set for every plan and apply**, or Terraform deletes the two
+SNS email subscriptions (`count = 0`) and alerts stop reaching you. It isn't in the repo
+(public). Keep it in a git-ignored file that Terraform loads automatically:
+
+```bash
+umask 077 && echo 'alert_email = "<your address>"' > infra/alert.auto.tfvars
+```
+
+(`TF_VAR_alert_email` works too; CI uses the `ALERT_EMAIL` secret.) Before applying, check
+the plan has no `aws_sns_topic_subscription` being destroyed. This happened once, on
+2026-12-02: the subscriptions were recreated and had to be confirmed again by email.
