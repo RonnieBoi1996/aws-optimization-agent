@@ -38,7 +38,7 @@ def _runtime(config: Config, run_id: str, synthesize: bool, gate: bool, workdir:
     rt = Runtime(config=config, llm=LLM(config, run_log=run_log), run_log=run_log,
                  tagging=session.client("resourcegroupstaggingapi"),
                  exists=make_exists_fn(session.client("ec2"), session.client("s3"), config.aws.account_id,
-                                       session.client("iam")),
+                                       session.client("iam"), session.client("lambda"), session.client("rds")),
                  iam=session.client("iam"), gate=gate)
     if synthesize:
         from optimizer.iac.synthesizer import Synthesizer

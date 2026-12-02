@@ -126,6 +126,14 @@ tools:
     truncated: 0
     note: null
 
+  get_lambda_rightsizing:
+    window: {start: "{{now-14d}}", end: "{{now}}", days: 14.0}
+    data_timestamp: "{{now}}"
+    functions_checked: 0
+    recommendations: []
+    truncated: 0
+    note: "projected_p99_delta_ms assumes P99 changes by the same ratio as Compute Optimizer's projected average duration; it is an estimate. Lower memory = slower, so the delta is positive (P99 gets worse)."
+
   get_storage_class_candidates:
     window: {start: "{{now-3d}}", end: "{{now}}", days: 3.0}
     data_timestamp: "{{now}}"

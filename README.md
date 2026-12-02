@@ -28,7 +28,8 @@ a human.
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
 | M6 IAM agent (parallel with Cost), IAM tools, IAM eval cases | done (2026-12-02: live eval 100% precision and recall; IAM cases overbroad-role hit, dr-role correctly skipped) |
 | Replay eval: agents on recorded AWS data, no AWS (`optimizer eval --replay`) | done (2026-12-02, PR #15: 8/8 cases, $0.09) |
-| M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | in review |
+| M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
+| M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | in review |
 
 ## Setup
 
@@ -171,6 +172,38 @@ show the outcome for each proposal.
 
 The brief is built by code from the proposal's own fields, not written by a model, so it
 shows exactly what the rule engine saw and nothing added.
+
+## The Latency agent (M8)
+
+A third agent, in parallel with Cost and IAM. It judges every service that has a
+`sla_p99_ms` in its `constraints.yaml`, finds the cause when P99 is near or over the SLA,
+and proposes a fix with its cost. Its tools (`src/optimizer/insights/latency_tools.py`):
+
+| Tool | Reads |
+| --- | --- |
+| `get_p99_by_service` | CloudWatch P99 for every Lambda and ALB tagged with the service |
+| `get_lambda_cold_starts` | invocations, duration, cold starts, and the monthly cost now and with more memory (Pricing API) |
+| `get_rds_top_waits` | Performance Insights DB load by wait event (never by SQL text: it can hold data) |
+
+**Cold starts without reading logs:** Lambda has no cold-start metric, and the agent role
+is denied Logs Insights on purpose (it reads log contents). So a function's own Terraform
+adds a log metric filter that turns each cold start's init time into a metric, and the agent
+reads only that metric. [sandbox/latency.tf](sandbox/latency.tf) is the example to copy.
+
+The Cost agent also got `get_lambda_rightsizing` (Compute Optimizer). Less memory saves
+money but makes a function slower, so it reports the projected P99 increase. That's what
+rule R6 weighs against the SLA headroom. A latency fix that costs money goes through R7
+(approved up to `max_latency_fix_monthly_cost_usd`, $20).
+
+Proven in the replay scenario [evals/replay/latency.yaml](evals/replay/latency.yaml):
+
+- a cold-start fix (128 to 512 MB, +$0.60/month) is approved by R7;
+- a Lambda memory saving that adds 9 ms against 1,100 ms of headroom is approved by R6;
+- a function that's mostly cold but far inside its SLA is left alone.
+
+Cases can now say which rule must decide them (`expect_rule`, `expect_outcome`); a hit
+decided by the wrong rule fails the eval. The live sandbox has one Lambda
+(`sandbox-api-handler`, free tier) so the tools are checked against real AWS too.
 
 ## The IAM agent (M6)
 

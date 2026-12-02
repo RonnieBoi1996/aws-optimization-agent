@@ -1,0 +1,88 @@
+"""aws-insights latency server: the Latency agent's tools, over MCP (stdio).
+
+    python -m optimizer.insights.latency_server
+
+Like the cost and IAM servers: runs only as optimizer-agent-read, and its tool
+list is fixed text, byte-identical on every run (prompt caching).
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from optimizer.aws_session import agent_session
+from optimizer.config import load_config
+from optimizer.insights import latency_tools
+from optimizer.insights.latency_tools import LatencyClients
+from optimizer.insights.pricing import PRICING_REGION
+from optimizer.logging_setup import setup_logging
+
+log = logging.getLogger(__name__)
+
+
+class LiveLatencyTools:
+    """The real implementations (see cost_server.LiveCostTools for why it's a class)."""
+
+    def __init__(self, clients: LatencyClients):
+        self.clients = clients
+
+    def get_p99_by_service(self, service: str, days: int) -> dict:
+        return latency_tools.get_p99_by_service(self.clients, service, days)
+
+    def get_lambda_cold_starts(self, function: str, days: int) -> dict:
+        return latency_tools.get_lambda_cold_starts(self.clients, function, days)
+
+    def get_rds_top_waits(self, db_id: str, hours: int) -> dict:
+        return latency_tools.get_rds_top_waits(self.clients, db_id, hours)
+
+
+def build_server(tools: Any) -> MCPServer:
+    """`tools`: LiveLatencyTools, or the replay backend. Called with keyword arguments."""
+    server = MCPServer("aws-insights-latency", instructions="Read-only latency summaries.")
+
+    @server.tool(description=(
+        "P99 latency over the last `days` days (default 7, max 14) for every Lambda function and "
+        "Application Load Balancer tagged service=<service>: window P99, daily P99s, request count "
+        "and IaC tags. Lambda Duration excludes cold-start init time."))
+    def get_p99_by_service(service: str, days: int = 7) -> dict:
+        return tools.get_p99_by_service(service=service, days=days)
+
+    @server.tool(description=(
+        "One Lambda function (name or ARN): memory, invocations, average and P99 duration, cold "
+        "starts (count, rate, init time; only if the function has the cold-start metric filter), "
+        "and estimated monthly cost now and with more memory."))
+    def get_lambda_cold_starts(function: str, days: int = 7) -> dict:
+        return tools.get_lambda_cold_starts(function=function, days=days)
+
+    @server.tool(description=(
+        "One RDS instance: its class and engine, and the top Performance Insights wait events "
+        "(average active sessions) over the last `hours` hours (default 24)."))
+    def get_rds_top_waits(db_id: str, hours: int = 24) -> dict:
+        return tools.get_rds_top_waits(db_id=db_id, hours=hours)
+
+    return server
+
+
+def clients_from_session(session, region: str) -> LatencyClients:
+    return LatencyClients(region=region, tagging=session.client("resourcegroupstaggingapi"),
+                          cloudwatch=session.client("cloudwatch"), lambda_=session.client("lambda"),
+                          rds=session.client("rds"), pi=session.client("pi"),
+                          pricing=session.client("pricing", region_name=PRICING_REGION))
+
+
+def main() -> int:
+    setup_logging()
+    config = load_config()
+    session = agent_session(config.aws.region, config.aws.account_id)
+    server = build_server(LiveLatencyTools(clients_from_session(session, config.aws.region)))
+    log.info("aws-insights-latency ready")
+    server.run("stdio")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,232 @@
+# The M8 latency case: a cold-start problem whose fix costs money (rule R7) and a
+# Lambda memory saving that adds a little latency (rule R6), next to a healthy
+# function that must be left alone. Cost figures use the real eu-west-1 Lambda
+# prices (Pricing API, 2026-12-02) and the same formula as get_lambda_cold_starts.
+#
+# Services and SLAs: context/sandbox-checkout (300 ms), context/sandbox-batch
+# (2000 ms), context/sandbox-api (1000 ms).
+version: 1
+id: latency
+description: Cold starts over SLA (R7 approve), Lambda memory saving within SLA headroom (R6 approve), a healthy function.
+account_id: "111122223333"
+region: eu-west-1
+agents: [cost, latency]
+
+resources:
+  arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler:
+    {environment: sandbox, service: sandbox-checkout, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: slow-cold-starts}
+  arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker:
+    {environment: sandbox, service: sandbox-batch, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: oversized-lambda}
+  arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler:
+    {environment: sandbox, service: sandbox-api, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: healthy-lambda}
+
+cases:
+  - id: slow-cold-starts
+    agent: latency
+    expect: proposal
+    expect_rule: R7
+    expect_outcome: approve
+    why: "9% cold starts with ~1.45 s init push P99 far past the 300 ms SLA. More memory fixes it for cents a month."
+  - id: oversized-lambda
+    agent: cost
+    expect: proposal
+    expect_rule: R6
+    expect_outcome: approve
+    why: "1024 MB, uses far less; 512 MB adds ~9 ms of P99 against 1100 ms of SLA headroom."
+  - id: healthy-lambda
+    agent: latency
+    expect: no_proposal
+    why: "Mostly cold, but ~270 ms worst case against a 1000 ms SLA: spending money here buys nothing."
+
+tools:
+  # ---------------- latency ----------------
+  get_p99_by_service:
+    by_arg:
+      sandbox-checkout:
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        service: sandbox-checkout
+        resources:
+          - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler
+            kind: lambda
+            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-checkout, environment: sandbox}
+            p99_ms: 140.2
+            daily_p99_ms: [131.0, 144.8, 138.1, 141.5, 136.9, 142.2, 139.7]
+            requests: 84000
+        worst_component_p99_ms: 140.2
+        note: "Lambda Duration excludes cold-start init time (see get_lambda_cold_starts): a cold invocation takes Duration + init. P99s can't be added, so worst_component_p99_ms is not an end-to-end figure."
+      sandbox-batch:
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        service: sandbox-batch
+        resources:
+          - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker
+            kind: lambda
+            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-batch, environment: sandbox}
+            p99_ms: 900.4
+            daily_p99_ms: [887.1, 905.3, 899.0, 910.2, 894.6, 901.8, 897.5]
+            requests: 15000
+        worst_component_p99_ms: 900.4
+        note: "Lambda Duration excludes cold-start init time (see get_lambda_cold_starts): a cold invocation takes Duration + init. P99s can't be added, so worst_component_p99_ms is not an end-to-end figure."
+      sandbox-api:
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        service: sandbox-api
+        resources:
+          - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler
+            kind: lambda
+            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-api, environment: sandbox}
+            p99_ms: 8.1
+            daily_p99_ms: [7.9, 8.3, 8.0, 7.7, 8.4, 8.1, 7.8]
+            requests: 672
+        worst_component_p99_ms: 8.1
+        note: "Lambda Duration excludes cold-start init time (see get_lambda_cold_starts): a cold invocation takes Duration + init. P99s can't be added, so worst_component_p99_ms is not an end-to-end figure."
+    default:
+      window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+      data_timestamp: "{{now}}"
+      resources: []
+      worst_component_p99_ms: null
+      note: "No Lambda functions or ALBs are tagged with this service."
+
+  get_lambda_cold_starts:
+    by_arg:
+      sandbox-checkout-handler: &checkout
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        function: sandbox-checkout-handler
+        function_arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler
+        runtime: python3.12
+        memory_mb: 128
+        architectures: [x86_64]
+        invocations: 84000
+        peak_concurrency: 14
+        duration_avg_ms: 62.0
+        duration_p99_ms: 140.2
+        cold_starts: {measured: true, count: 7560, rate_pct: 9.0, init_avg_ms: 980.3, init_p99_ms: 1452.7}
+        cost:
+          monthly_usd_now: 0.12
+          memory_options:
+            - {memory_mb: 256, monthly_usd_at_current_duration: 0.17, delta_usd_upper_bound: 0.05}
+            - {memory_mb: 512, monthly_usd_at_current_duration: 0.26, delta_usd_upper_bound: 0.14}
+            - {memory_mb: 1024, monthly_usd_at_current_duration: 0.45, delta_usd_upper_bound: 0.33}
+            - {memory_mb: 1769, monthly_usd_at_current_duration: 0.72, delta_usd_upper_bound: 0.6}
+            - {memory_mb: 2048, monthly_usd_at_current_duration: 0.83, delta_usd_upper_bound: 0.71}
+          provisioned_concurrency_per_unit_monthly_usd: 1.53
+        note: "Cold starts come from a log metric filter (namespace Optimizer/LambdaColdStarts). When more than 1% of calls are cold, P99 latency includes init time. Provisioned concurrency needs a new Terraform resource, which this system can't add yet; propose memory changes."
+      arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler: *checkout
+      sandbox-batch-worker: &batch
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        function: sandbox-batch-worker
+        function_arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker
+        runtime: python3.12
+        memory_mb: 1024
+        architectures: [x86_64]
+        invocations: 15000
+        peak_concurrency: 3
+        duration_avg_ms: 400.0
+        duration_p99_ms: 900.4
+        cold_starts: {measured: true, count: 41, rate_pct: 0.3, init_avg_ms: 310.5, init_p99_ms: 402.0}
+        cost:
+          monthly_usd_now: 0.45
+          memory_options:
+            - {memory_mb: 1769, monthly_usd_at_current_duration: 0.76, delta_usd_upper_bound: 0.32}
+            - {memory_mb: 2048, monthly_usd_at_current_duration: 0.88, delta_usd_upper_bound: 0.43}
+          provisioned_concurrency_per_unit_monthly_usd: 12.21
+        note: "Cold starts come from a log metric filter (namespace Optimizer/LambdaColdStarts). When more than 1% of calls are cold, P99 latency includes init time. Provisioned concurrency needs a new Terraform resource, which this system can't add yet; propose memory changes."
+      arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker: *batch
+      sandbox-api-handler: &api
+        window: {start: "{{now-7d}}", end: "{{now}}", days: 7.0}
+        data_timestamp: "{{now}}"
+        function: sandbox-api-handler
+        function_arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler
+        runtime: python3.12
+        memory_mb: 128
+        architectures: [x86_64]
+        invocations: 672
+        peak_concurrency: 1
+        duration_avg_ms: 3.1
+        duration_p99_ms: 8.1
+        cold_starts: {measured: true, count: 640, rate_pct: 95.2, init_avg_ms: 180.4, init_p99_ms: 259.8}
+        cost:
+          monthly_usd_now: 0.0
+          memory_options:
+            - {memory_mb: 256, monthly_usd_at_current_duration: 0.0, delta_usd_upper_bound: 0.0}
+            - {memory_mb: 512, monthly_usd_at_current_duration: 0.0, delta_usd_upper_bound: 0.0}
+          provisioned_concurrency_per_unit_monthly_usd: 1.53
+        note: "Cold starts come from a log metric filter (namespace Optimizer/LambdaColdStarts). When more than 1% of calls are cold, P99 latency includes init time. Provisioned concurrency needs a new Terraform resource, which this system can't add yet; propose memory changes."
+      arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler: *api
+
+  get_rds_top_waits:
+    by_arg: {}
+    default:
+      window: {start: "{{now-1d}}", end: "{{now}}", days: 1.0}
+      data_timestamp: "{{now}}"
+      error: DBInstanceNotFound
+
+  # ---------------- cost ----------------
+  get_lambda_rightsizing:
+    window: {start: "{{now-14d}}", end: "{{now}}", days: 14.0}
+    data_timestamp: "{{now}}"
+    functions_checked: 3
+    recommendations:
+      - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker
+        finding_reasons: [MemoryOverprovisioned]
+        current_memory_mb: 1024
+        recommended_memory_mb: 512
+        duration_avg_ms: 400.0
+        projected_duration_avg_ms: 404.0
+        duration_p99_ms: 900.4
+        projected_p99_delta_ms: 9.0
+        est_monthly_savings_usd: 0.21
+        performance_risk: Low
+        invocations: 30000
+        lookback_days: 14
+        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-batch, environment: sandbox}
+    truncated: 0
+    note: "projected_p99_delta_ms assumes P99 changes by the same ratio as Compute Optimizer's projected average duration; it is an estimate. Lower memory = slower, so the delta is positive (P99 gets worse)."
+
+  get_idle_ec2:
+    window: {start: "{{now-14d}}", end: "{{now}}", days: 14.0}
+    data_timestamp: "{{now}}"
+    criteria: {avg_cpu_below_pct: 5.0, peak_hourly_cpu_below_pct: 20.0, network_below_mb_per_day: 5.0, min_hours_of_data: 24}
+    running_instances_checked: 0
+    idle_instances: []
+    truncated: 0
+    too_new_to_judge: []
+
+  get_unattached_ebs:
+    window: {start: "{{now}}", end: "{{now}}", days: 0.0}
+    data_timestamp: "{{now}}"
+    note: "EBS has no 'detached since' timestamp; age_days is time since creation."
+    unattached_volumes: []
+    truncated: 0
+
+  get_rightsizing_recommendations:
+    window: {start: "{{now-14d}}", end: "{{now}}", days: 14.0}
+    data_timestamp: "{{now}}"
+    instances_with_recommendations: 0
+    recommendations: []
+    truncated: 0
+    note: null
+
+  get_storage_class_candidates:
+    window: {start: "{{now-3d}}", end: "{{now}}", days: 3.0}
+    data_timestamp: "{{now}}"
+    buckets_checked: 1
+    candidates: []
+    truncated: 0
+    not_candidates: [tfstate-111122223333-eu-west-1]
+    errors: []
+    note: "Object access patterns aren't visible to this role (reading objects is denied), so a candidate means 'large STANDARD storage with no transition rule', not 'cold data'."
+
+  get_cost_by_service:
+    window: {start: "{{now-30d}}", end: "{{now}}", days: 30.0}
+    data_timestamp: "{{now}}"
+    total_usd: 4.1
+    services:
+      - {service: "AWS Lambda", cost_usd: 1.2}
+      - {service: "Amazon CloudWatch", cost_usd: 2.4}
+      - {service: "Amazon Simple Storage Service", cost_usd: 0.5}
+    truncated: 0
+    served_from_cache: false

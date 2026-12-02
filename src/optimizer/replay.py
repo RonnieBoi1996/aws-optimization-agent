@@ -43,13 +43,15 @@ SCENARIO_DIR = REPO_ROOT / "evals" / "replay"
 FAKE_ACCOUNT = "111122223333"  # AWS's documentation account ID; never a real one (public repo)
 
 # The tools whose output depends on an argument; the scenario keys outputs by it.
-KEYED_ARG = {"get_role_permissions": "role_arn", "get_unused_permissions": "role_arn"}
+KEYED_ARG = {"get_role_permissions": "role_arn", "get_unused_permissions": "role_arn",
+             "get_p99_by_service": "service", "get_lambda_cold_starts": "function", "get_rds_top_waits": "db_id"}
 # Computed, not recorded: the agent validates a policy it just wrote, which can't be recorded.
 COMPUTED = {"get_policy_validation"}
 TOOL_NAMES = {
-    "cost": {"get_idle_ec2", "get_unattached_ebs", "get_rightsizing_recommendations",
+    "cost": {"get_idle_ec2", "get_unattached_ebs", "get_rightsizing_recommendations", "get_lambda_rightsizing",
              "get_storage_class_candidates", "get_cost_by_service"},
     "iam": {"list_roles_summary", "get_role_permissions", "get_policy_validation", "get_unused_permissions"},
+    "latency": {"get_p99_by_service", "get_lambda_cold_starts", "get_rds_top_waits"},
 }
 
 
@@ -64,7 +66,7 @@ class Scenario(BaseModel):
     description: str
     account_id: str = Field(default=FAKE_ACCOUNT, pattern=r"^\d{12}$")
     region: str = "eu-west-1"
-    agents: list[Literal["cost", "iam"]] = ["cost", "iam"]
+    agents: list[Literal["cost", "iam", "latency"]] = ["cost", "iam"]
     context_dir: str = "context"            # relative to the repo root
     resources: dict[str, dict[str, str]]    # ARN -> tags. Every ARN listed "exists".
     tools: dict[str, Any]                   # tool name -> output, or {"by_arg": {value: output}}
@@ -163,18 +165,21 @@ class ReplayTools:
             out = self.scenario.tools[tool]
             if isinstance(out, dict) and "by_arg" in out:
                 key = kwargs.get(KEYED_ARG.get(tool, ""))
-                if key not in out["by_arg"]:
-                    # What the live tool does for a resource that doesn't exist: an AWS error.
-                    raise RuntimeError(f"NoSuchEntity: {key} not found")
-                return out["by_arg"][key]
+                if key in out["by_arg"]:
+                    return out["by_arg"][key]
+                if "default" in out:  # e.g. a service with nothing tagged: the live tool returns an empty list
+                    return out["default"]
+                # What the live tool does for a resource that doesn't exist: an AWS error.
+                raise RuntimeError(f"NoSuchEntity: {key} not found")
             return out
         return reply
 
 
 def replay_servers(scenario: Scenario) -> dict[str, Any]:
-    from optimizer.insights import cost_server, iam_server
+    from optimizer.insights import cost_server, iam_server, latency_server
     tools = ReplayTools(scenario)
-    builders = {"cost": cost_server.build_server, "iam": iam_server.build_server}
+    builders = {"cost": cost_server.build_server, "iam": iam_server.build_server,
+                "latency": latency_server.build_server}
     return {a: builders[a](tools) for a in scenario.agents}
 
 
@@ -230,7 +235,7 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
     folder = Path(final["output_dir"])
     skipped = json.loads((folder / "skipped.json").read_text()) if (folder / "skipped.json").exists() else []
     result = score(scenario.cases, inventory(scenario), run_id, final["proposals"], final["unmanaged"],
-                   final["rejected"], skipped)
+                   final["rejected"], skipped, final.get("decisions"))
     (folder / "eval.json").write_text(json.dumps({"scenario": scenario.id, **result.as_dict()},
                                                  indent=2, default=str), encoding="utf-8")
     (folder / "eval.md").write_text(f"Replay scenario: `{scenario.id}`\n\n" + render(result), encoding="utf-8")

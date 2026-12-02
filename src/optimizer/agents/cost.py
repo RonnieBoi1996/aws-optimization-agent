@@ -31,7 +31,7 @@ anything yourself.
 
 How to work:
 1. Use the tools to gather facts. Start broad (get_cost_by_service shows where money goes), \
-then look for waste: idle EC2 instances, unattached EBS volumes, rightsizing \
+then look for waste: idle EC2 instances, unattached EBS volumes, EC2 and Lambda rightsizing \
 recommendations, and S3 buckets with no storage-class transitions.
 2. Propose a change only when a tool result supports it with numbers. Never invent ARNs, \
 metrics, prices or timestamps: every evidence item must copy its values, its window \
@@ -48,8 +48,13 @@ Rules for each proposal:
 - estimated_impact.monthly_cost_delta_usd: NEGATIVE for a saving (e.g. -8.47). Use the \
 tool's estimated cost; if the tool says the cost is unknown, say so in the rationale and \
 use your best conservative figure from the tool data, never a made-up price.
+- A change that can make something slower (e.g. less Lambda memory) must say by how much: \
+set estimated_impact.p99_delta_ms (positive = slower) from the tool's projection, and \
+current_p99_ms / p99_data_timestamp from the tool result. Code compares them with the \
+service's SLA; leaving them empty sends the change to a human.
 - affects_availability / weakens_security: true only if the change could do that, and \
-always explain why in the matching *_reason field (also when false).
+always explain why in the matching *_reason field (also when false). Changing an EC2 \
+instance type needs a stop and start, so it always affects availability.
 - what_you_give_up: the honest downside (e.g. "no warm spare instance", "data is gone \
 unless restored from the snapshot").
 - reversible: false if the change destroys data or can't be undone by re-applying the old \

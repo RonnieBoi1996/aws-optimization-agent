@@ -43,6 +43,9 @@ class LiveCostTools:
     def get_rightsizing_recommendations(self) -> dict:
         return cost_tools.get_rightsizing_recommendations(self.clients)
 
+    def get_lambda_rightsizing(self) -> dict:
+        return cost_tools.get_lambda_rightsizing(self.clients)
+
     def get_storage_class_candidates(self, bucket: str | None) -> dict:
         return cost_tools.get_storage_class_candidates(self.clients, bucket)
 
@@ -73,6 +76,13 @@ def build_server(tools: Any) -> MCPServer:
         "and peak utilization."))
     def get_rightsizing_recommendations() -> dict:
         return tools.get_rightsizing_recommendations()
+
+    @server.tool(description=(
+        "AWS Compute Optimizer Lambda memory recommendations for over-provisioned functions: current "
+        "and recommended memory, estimated monthly savings, current P99 duration and the projected "
+        "P99 increase (lower memory = slower)."))
+    def get_lambda_rightsizing() -> dict:
+        return tools.get_lambda_rightsizing()
 
     @server.tool(description=(
         "S3 buckets with at least 1 GB in STANDARD storage and no storage-class transition "

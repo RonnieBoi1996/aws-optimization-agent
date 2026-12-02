@@ -165,6 +165,7 @@ def test_graph_runs_cost_and_iam_in_parallel(config, tmp_path):
     write_service(ctx_dir, "sandbox")
     write_service(ctx_dir, "sandbox-reports")
     config.paths.context_dir = str(ctx_dir)
+    config.agents = ["cost", "iam"]  # this test provides tools for these two only
 
     class Iam:  # role tags come from IAM, not the tagging API
         def get_paginator(self, name):

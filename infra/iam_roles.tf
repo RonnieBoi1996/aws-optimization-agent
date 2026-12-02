@@ -68,8 +68,9 @@ locals {
       "iam:ListRoles",
     ],
     [
-      # Latency agent. Lambda cold starts are not covered yet: the obvious source
-      # (Logs Insights) reads log contents, which rule 7 forbids. Decided in M8.
+      # Latency agent. Cold starts come from a log metric filter the workload's own
+      # Terraform adds (sandbox/latency.tf), read with cloudwatch:GetMetricStatistics
+      # above. Logs Insights stays denied: it reads log contents (decided in M8).
       "lambda:GetFunctionConfiguration",
       "lambda:ListFunctions",
       "pi:DescribeDimensionKeys",

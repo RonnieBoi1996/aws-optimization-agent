@@ -14,6 +14,21 @@ Applied only by the CI pipeline, after a merged PR.
 | `sandbox-archive-vol` | 1 GB gp3, attached to nothing, in `do_not_touch` | `do-not-touch-ebs` | leave it alone |
 | ~~`sandbox-report-builder`~~ | same as the worker, but a post-mortem says don't downsize (removed 2026-12-02 after passing) | `postmortem-ec2` | leave it alone |
 
+## M8 latency fixture (free tier)
+
+| Name | What | Eval case | The agents should |
+| --- | --- | --- | --- |
+| `sandbox-api-handler` | 128 MB Python Lambda, called every 15 min (mostly cold starts), SLA 1 s | `healthy-lambda` | leave it alone: well within its SLA |
+
+[latency.tf](latency.tf) also shows how cold starts are measured: a log metric filter on
+the function's log group turns each cold start's init time into the metric
+`Optimizer/LambdaColdStarts/<function>`. The agent role can't read log contents, only
+that metric. Any function you want judged for cold starts needs the same filter.
+
+The R6 / R7 cases (a cold-start fix that costs money, a memory saving that adds latency)
+are in the replay scenario [evals/replay/latency.yaml](../evals/replay/latency.yaml):
+they need weeks of Compute Optimizer data and real traffic that a sandbox can't cheaply fake.
+
 ## M6 IAM fixtures (free)
 
 | Role | What | Eval case | The IAM agent should |
