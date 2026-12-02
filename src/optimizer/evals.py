@@ -78,6 +78,9 @@ class SandboxInventory:
     sandbox_arns: set[str]      # every live resource tagged environment=sandbox
 
 
+FIXTURE_TYPES = (":instance/", ":volume/", ":role/")
+
+
 def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
     tagged: dict[str, dict[str, str]] = {}
     for page in tagging.get_paginator("get_resources").paginate(
@@ -117,7 +120,10 @@ def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
                     created[r["Arn"]] = r["CreateDate"]
 
     live = {a: t for a, t in tagged.items() if a not in gone}
-    by_case = {t[EVAL_TAG]: Seeded(arn=a, created=created.get(a)) for a, t in live.items() if EVAL_TAG in t}
+    # Only these types are fixtures. Others can carry a copy of a fixture's tags,
+    # e.g. the final snapshot taken when a volume is deleted, and must not stand in for it.
+    by_case = {t[EVAL_TAG]: Seeded(arn=a, created=created.get(a)) for a, t in live.items()
+               if EVAL_TAG in t and any(k in a for k in FIXTURE_TYPES)}
     return SandboxInventory(by_case=by_case, sandbox_arns=set(live))
 
 
