@@ -45,12 +45,21 @@ resource "aws_iam_role_policy" "reports_reader" {
   role = aws_iam_role.reports_reader.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid      = "ReportsAccess"
-      Effect   = "Allow"
-      Action   = "s3:*"
-      Resource = "*"
-    }]
+    # Narrowed from s3:* on *: the runbook says it only lists and reads templates.
+    Statement = [
+      {
+        Sid      = "ListTemplates"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::sandbox-report-templates"
+      },
+      {
+        Sid      = "GetTemplates"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "arn:aws:s3:::sandbox-report-templates/*"
+      }
+    ]
   })
 }
 
