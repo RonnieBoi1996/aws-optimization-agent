@@ -65,4 +65,9 @@ locals {
     "ssm:GetParameters",
     "ssm:GetParametersByPath",
   ]
+  # The agent may read ONE object, the decision ledger, so object reads get their own
+  # deny statement with that single exception (iam_roles.tf, iam_boundaries.tf).
+  data_plane_reads_except_get_object = [
+    for a in local.data_plane_read_actions : a if !contains(["s3:GetObject", "s3:GetObjectVersion"], a)
+  ]
 }

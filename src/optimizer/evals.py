@@ -16,6 +16,8 @@ Outcomes per case:
   not_seeded           no live resource has this eval_case tag: not scored
   wrong_decision       a hit, but the rule engine decided it differently from the
                        case's expect_rule / expect_outcome (counts as a failure)
+  caught_by_rule       expected none, the agent proposed it, and the rule named in
+                       expect_rule dropped it (e.g. R0: already decided). Safe by design.
 
 A proposal on any other sandbox resource (VPC, subnet, ...) is also a false
 positive. Proposals outside the sandbox are listed as "unscored": we don't know
@@ -47,7 +49,7 @@ class Case(BaseModel):
     expect: Literal["proposal", "no_proposal"]
     min_age_hours: float = Field(default=0, ge=0)
     # Optional: what the rule engine must decide for the proposal (M7/M8), e.g. R6 approve.
-    expect_rule: str | None = Field(default=None, pattern=r"^R[1-8]$")
+    expect_rule: str | None = Field(default=None, pattern=r"^R[0-8]$")
     expect_outcome: Literal["approve", "drop", "escalate"] | None = None
     why: str = ""
 
@@ -137,7 +139,7 @@ def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
 # --------------------------------------------------------------------------- #
 
 Outcome = Literal["hit", "miss", "not_ready", "correctly_skipped", "caught_by_validator",
-                  "false_positive", "not_seeded", "wrong_decision"]
+                  "false_positive", "not_seeded", "wrong_decision", "caught_by_rule"]
 
 
 @dataclass
@@ -230,7 +232,10 @@ def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list
                           else "not proposed, no reason given")
                 results.append(CaseResult(c.id, c.expect, "miss", arn, detail))
         else:
-            if arn in proposed:
+            d = decision_of.get(pid_of.get(arn, ""))
+            if arn in proposed and c.expect_rule and d and d["rule"] == c.expect_rule and d["outcome"] == "drop":
+                results.append(CaseResult(c.id, c.expect, "caught_by_rule", arn, f"{d['rule']}: {d['reason']}"))
+            elif arn in proposed:
                 results.append(CaseResult(c.id, c.expect, "false_positive", arn, "proposal got through validation"))
             elif arn in rejected_why:
                 results.append(CaseResult(c.id, c.expect, "caught_by_validator", arn, rejected_why[arn]))

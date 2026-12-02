@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 import operator
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Annotated, Any, TypedDict
 
@@ -41,6 +42,7 @@ from optimizer.llm import LLM
 from optimizer.logging_setup import RunLog
 from optimizer.output import write_outputs
 from optimizer.schemas import Proposal, ServiceConstraints
+from optimizer.scrub import untrusted_block
 from optimizer.tracing import traced_node
 from optimizer.validate import ExistsFn, validate
 
@@ -66,6 +68,7 @@ class RunState(TypedDict, total=False):
     escalations: list[dict]            # rules.Escalation: what the human is asked
     human: list[dict]                  # one per escalation: the answer and whether it overrode the rules
     status: dict[str, str]             # proposal id -> approved | dropped | rejected | snoozed | pending
+    ledger: list[dict]                 # ledger.Entry dumps, read once at load_context (rule R0)
     changes: list[dict]                # synthesizer outcome per approved proposal
 
 
@@ -83,6 +86,8 @@ class Runtime:
     # service -> get_p99_by_service result. Records each SLA service's P99 every run, in
     # code (not via a model), so the dashboard can show latency before/after a change.
     measure_p99: Any = None
+    # () -> list[ledger.Entry]: the decision ledger (rule R0). None = no decision memory.
+    load_ledger: Any = None
     # Ask a human about escalations (needs a checkpointer). Off = they stay "pending":
     # evals, tests and `--no-gate` runs never block on input.
     gate: bool = False
@@ -101,8 +106,10 @@ def _rule_context(cfg: Config, state: RunState):
     from optimizer.rules import RuleContext
     ctx = load_context(cfg.resolve(cfg.paths.context_dir), state["tag_map"])
     docs = {f"context/{name}/{rel}": text for name, svc in ctx.services.items() for rel, text in svc.docs.items()}
+    from optimizer.ledger import Entry
     return RuleContext(constraints={n: s.constraints for n, s in ctx.services.items()}, docs=docs,
-                       tag_map=state["tag_map"], defaults=cfg.thresholds)
+                       tag_map=state["tag_map"], defaults=cfg.thresholds,
+                       ledger=[Entry.model_validate(e) for e in state.get("ledger", [])], ledger_cfg=cfg.ledger)
 
 
 def _final_status(decisions: list[dict], human: list[dict]) -> dict[str, str]:
@@ -151,7 +158,20 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
                                  resources=[{"arn": r["arn"], "p99_ms": r["p99_ms"], "requests": r["requests"]}
                                             for r in m.get("resources", [])])
         log.info("context: %d tagged resources, services: %s", len(tag_map), ", ".join(sorted(ctx.services)))
-        return {"tag_map": tag_map, "context_text": ctx.context_text,
+        entries, context_text = [], ctx.context_text
+        if rt.load_ledger is not None:
+            from optimizer import ledger
+            try:
+                entries = rt.load_ledger()
+                rt.run_log.event("ledger_loaded", entries=len(entries))
+            except Exception as e:  # no memory is better than no run; it's logged and visible
+                rt.run_log.event("ledger_unavailable", error=f"{type(e).__name__}: {e}")
+                log.warning("decision ledger unavailable (%s): running without rule R0", type(e).__name__)
+            if text := ledger.prompt_text(entries, datetime.now(timezone.utc), cfg.ledger):
+                # After the service docs, still quoted as data: it's in the cached context block.
+                context_text += "\n\n" + untrusted_block("decision-ledger", text)
+        return {"tag_map": tag_map, "context_text": context_text,
+                "ledger": [e.model_dump(mode="json") for e in entries],
                 "constraints": {n: s.constraints.model_dump(mode="json") for n, s in ctx.services.items()}}
 
     def agent_node(agent: str):

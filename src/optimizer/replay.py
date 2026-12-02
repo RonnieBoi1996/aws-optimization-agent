@@ -71,6 +71,7 @@ class Scenario(BaseModel):
     resources: dict[str, dict[str, str]]    # ARN -> tags. Every ARN listed "exists".
     tools: dict[str, Any]                   # tool name -> output, or {"by_arg": {value: output}}
     cases: list[Case]
+    ledger: list[dict] = []                 # decision ledger entries (ledger.Entry), for rule R0
 
     @field_validator("tools")
     @classmethod
@@ -107,7 +108,14 @@ def load_scenario(path: Path, now: datetime | None = None) -> Scenario:
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
+    if base := raw.pop("extends", None):
+        # Reuse another scenario's account (resources, tools); this file's keys replace its keys.
+        with open(path.parent / f"{base}.yaml", encoding="utf-8") as f:
+            raw = {**yaml.safe_load(f), **raw}
     sc = Scenario.model_validate(_expand_times(raw, now))
+    from optimizer.ledger import Entry
+    for e in sc.ledger:
+        Entry.model_validate(e)  # a typo in the ledger fails here, before any money is spent
     # The agent must never see the answer. Live tools strip eval_case (IAC_TAG_KEYS);
     # a hand-written output could leak it, so refuse.
     if EVAL_TAG in json.dumps(sc.tools):
@@ -213,9 +221,11 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
     run_id = new_run_id()
     run_log = RunLog(cfg.resolve(cfg.paths.runs_dir), run_id)
     llm = LLM(cfg, run_log=run_log, client=client)
+    from optimizer.ledger import Entry
     rt = Runtime(config=cfg, llm=llm, run_log=run_log, tagging=None,
                  exists=lambda arn: arn in scenario.resources,
-                 mcp_servers=replay_servers(scenario), tag_map=scenario.resources)
+                 mcp_servers=replay_servers(scenario), tag_map=scenario.resources,
+                 load_ledger=lambda: [Entry.model_validate(e) for e in scenario.ledger])
     run_log.event("run_start", mode="replay", scenario=scenario.id, agents=cfg.agents, synthesize=False)
     if reviewer is None:
         from optimizer.tracing import attach_run_log, tracer

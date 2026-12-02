@@ -141,7 +141,7 @@ def fake_iam_server() -> MCPServer:
 
 
 def iam_proposal():
-    p = proposal(arn=ROLE, category="security", requires_snapshot=False,
+    p = proposal(arn=ROLE, category="security", change_kind="narrow_permissions", requires_snapshot=False,
                  change_summary="Replace s3:* on * with s3:GetObject and s3:ListBucket on the templates bucket",
                  estimated_impact={"monthly_cost_delta_usd": 0, "permissions_removed": ["s3:*"]})
     return p

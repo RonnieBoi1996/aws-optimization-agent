@@ -22,7 +22,7 @@ READER = "arn:aws:iam::111122223333:role/workload/sandbox-reports-reader"
 
 
 def iam_proposal():
-    return proposal(READER, category="security", requires_snapshot=False,
+    return proposal(READER, category="security", change_kind="narrow_permissions", requires_snapshot=False,
                     change_summary="Narrow reports-access to ListBucket + GetObject on one bucket",
                     estimated_impact={"monthly_cost_delta_usd": 0, "permissions_removed": ["s3:*"]},
                     what_you_give_up="Any S3 access beyond reading the templates bucket.")

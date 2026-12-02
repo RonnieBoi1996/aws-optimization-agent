@@ -17,6 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 AgentName = Literal["cost", "iam", "latency"]
 Category = Literal["security", "availability", "cost", "latency"]
 Risk = Literal["low", "medium", "high"]
+# What kind of change, from a fixed list. Rule R0 matches on (resource, change_kind) to
+# know a suggestion was already decided, so this must not be free text.
+ChangeKind = Literal["delete", "stop", "resize_down", "resize_up", "narrow_permissions",
+                     "storage_class", "other"]
 
 
 class _Strict(BaseModel):
@@ -48,6 +52,10 @@ class AgentProposal(_Strict):
     """The fields an agent fills in. Everything else is added by code."""
     resource_arn: str
     category: Category
+    change_kind: ChangeKind = Field(description=(
+        "delete (remove the resource), stop, resize_down (smaller instance type or less memory), "
+        "resize_up (bigger or more memory), narrow_permissions (IAM), storage_class (S3 tiering), "
+        "or other."))
     change_summary: str = Field(min_length=10)
     rationale: str = Field(min_length=10)
     evidence: list[Evidence] = Field(min_length=1)

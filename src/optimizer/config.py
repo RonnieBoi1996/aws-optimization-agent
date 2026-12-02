@@ -98,6 +98,16 @@ class SynthesizerConfig(_Strict):
     max_turns: int = Field(default=8, gt=0)  # includes retries after failed checks
 
 
+class LedgerConfig(_Strict):
+    """Decision memory (rule R0). See src/optimizer/ledger.py."""
+    enabled: bool = True
+    suppress_days: int = Field(default=90, gt=0)       # a rejected suggestion stays dropped this long...
+    snooze_days: int = Field(default=7, gt=0)          # ...a snoozed one this long
+    cost_change_ratio: float = Field(default=2.0, gt=1)       # ...unless the saving grew this much
+    p99_worse_fraction: float = Field(default=0.3, gt=0)      # ...or P99 got this much worse
+    writer_profile: str = "optimizer-ledger-writer"    # AWS profile `ledger sync` writes with
+
+
 class Config(_Strict):
     aws: AwsConfig
     models: ModelsConfig
@@ -109,6 +119,7 @@ class Config(_Strict):
     github: GithubConfig
     terraform_mcp: TerraformMcpConfig
     synthesizer: SynthesizerConfig = SynthesizerConfig()
+    ledger: LedgerConfig = LedgerConfig()
     agents: list[Literal["cost", "iam", "latency"]] = Field(default=["cost", "iam", "latency"], min_length=1)
 
     def resolve(self, relative: str) -> Path:
