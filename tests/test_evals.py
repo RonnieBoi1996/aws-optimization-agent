@@ -120,7 +120,7 @@ def test_run_time_from_id():
 # ---- finding fixtures in AWS -------------------------------------------------
 
 @mock_aws
-def test_find_seeded_uses_tags_and_skips_terminated():
+def test_find_seeded_uses_tags_skips_terminated_and_snapshots():
     ec2 = boto3.client("ec2", region_name="eu-west-1")
     ami = ec2.describe_images()["Images"][0]["ImageId"]
 
@@ -136,6 +136,11 @@ def test_find_seeded_uses_tags_and_skips_terminated():
         "ResourceType": "volume", "Tags": [{"Key": "environment", "Value": "sandbox"},
                                            {"Key": "eval_case", "Value": "unattached-ebs"}]}])["VolumeId"]
     ec2.create_volume(AvailabilityZone="eu-west-1a", Size=1)  # untagged: not part of the sandbox
+    # A final snapshot from an earlier destroy carries a copy of the volume's tags
+    # (eval_case included). It is not a fixture: its case has no live fixture here.
+    ec2.create_snapshot(VolumeId=vol, TagSpecifications=[{
+        "ResourceType": "snapshot", "Tags": [{"Key": "environment", "Value": "sandbox"},
+                                             {"Key": "eval_case", "Value": "do-not-touch-ebs"}]}])
 
     iam = boto3.client("iam")
     trust = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
