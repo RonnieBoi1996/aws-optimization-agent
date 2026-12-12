@@ -1,4 +1,4 @@
-# GENERATED from aws-optimization-agent/.github/workflows by pipelines/sync.py.
+# GENERATED from aws-optimization-agent/.github/workflows by ci/infra-live/sync.py.
 # Copy into infra-live/.github/workflows/. Don't edit this copy by hand.
 
 # Terraform apply on push to main (section 7).

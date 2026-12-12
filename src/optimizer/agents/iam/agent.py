@@ -1,6 +1,6 @@
 """The IAM agent: finds over-broad permissions and proposes least-privilege changes.
 
-Same shape as the Cost agent (agents/cost.py): its own aws-insights server with
+Same shape as the Cost agent (agents/cost/agent.py): its own aws-insights server with
 only IAM tools, a fixed system prompt, the shared context block, and
 submit_proposals at the end. Every IAM proposal is escalated to a human by
 rule R2 (M7); this agent's job is to make that human's decision easy.

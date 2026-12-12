@@ -3,11 +3,11 @@
 The optimizer opens pull requests as a GitHub App. It never uses your own account
 or a personal token. The App can create branches, commits and PRs. It **can't merge**:
 
-- `main` is protected by the rulesets (docs/github-setup.md): PR, passing checks,
+- `main` is protected by the rulesets (docs/setup/github-setup.md): PR, passing checks,
   code-owner approval. The App isn't a bypass actor, and it can't approve its own PR.
 - The GitHub MCP server is started with exactly four tools (`list_pull_requests`,
   `create_branch`, `push_files`, `create_pull_request`), and the code refuses any
-  other tool name too (`src/optimizer/iac/publisher.py`).
+  other tool name too (`src/optimizer/delivery/github/publisher.py`).
 - The App has no **Workflows** permission, so it can't change `.github/workflows/`,
   and the PR pipeline reads its scripts (`ci/`) from the base branch.
 

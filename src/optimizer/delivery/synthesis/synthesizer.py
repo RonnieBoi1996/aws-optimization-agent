@@ -8,7 +8,7 @@ Prompt layout (section 8), stable -> volatile:
   task      the proposal + the resource's real tags + run ID
 
 The model only writes edits and lists the plan addresses it expects. Code
-applies the edits to a scratch copy and runs every check in iac/checks.py; a
+applies the edits to a scratch copy and runs every check in delivery/synthesis/checks.py; a
 failure goes back to the model as the submit tool's error so it can fix it,
 up to synthesizer.max_turns. Nothing here touches GitHub or AWS.
 """

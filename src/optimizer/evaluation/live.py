@@ -1,6 +1,6 @@
 """`optimizer eval`: score a shadow run against the seeded sandbox (M4).
 
-Ground truth is evals/cases.yaml. Each case names a seeded resource by its
+Ground truth is evals/live/cases.yaml. Each case names a seeded resource by its
 `eval_case` tag, so the scorer finds the real ARN at scoring time and nothing
 account-specific is committed.
 
@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from optimizer.core.config import REPO_ROOT
 
-CASES_FILE = REPO_ROOT / "evals" / "cases.yaml"
+CASES_FILE = REPO_ROOT / "evals" / "live" / "cases.yaml"
 EVAL_TAG = "eval_case"
 SANDBOX_TAG = ("environment", "sandbox")
 
@@ -198,7 +198,7 @@ class EvalResult:
 
 
 def run_time_from_id(run_id: str) -> datetime:
-    """Run IDs start with their UTC start time (logging_setup.new_run_id)."""
+    """Run IDs start with their UTC start time (observability.logs.new_run_id)."""
     return datetime.strptime(run_id.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
 
 

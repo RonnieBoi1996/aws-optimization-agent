@@ -1,10 +1,10 @@
-"""Grafana dashboards as code: run `uv run python monitoring/dashboards.py` after editing.
+"""Grafana dashboards as code: run `uv run python monitoring/grafana/generate.py` after editing.
 
 Writes monitoring/grafana/dashboards/*.json, which Grafana loads at start (and
 re-reads every few seconds). Edit the SQL here, never in the Grafana UI: UI edits
 are disabled so the repo stays the source of truth.
 
-Tables come from `optimizer ingest` (src/optimizer/monitoring.py SCHEMA). Every
+Tables come from `optimizer ingest` (src/optimizer/observability/monitoring.py SCHEMA). Every
 panel leaves replay evals out unless it's about evals.
 """
 
@@ -14,7 +14,7 @@ import json
 import urllib.parse
 from pathlib import Path
 
-OUT = Path(__file__).parent / "grafana" / "dashboards"
+OUT = Path(__file__).parent / "dashboards"
 PG = {"type": "grafana-postgresql-datasource", "uid": "optimizer-pg"}
 LIVE = "r.mode IS DISTINCT FROM 'replay'"  # real runs only (local + scheduled CI)
 

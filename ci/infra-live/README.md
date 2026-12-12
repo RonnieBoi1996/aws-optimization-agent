@@ -1,4 +1,4 @@
-# pipelines/: the Terraform pipeline for infra-live
+# ci/infra-live/: the Terraform pipeline for infra-live
 
 Copy-ready version of this repo's pipeline for the target infrastructure repo
 (`infra-live`), the repo the agent opens PRs against.
@@ -7,8 +7,8 @@ Copy-ready version of this repo's pipeline for the target infrastructure repo
 
 ```text
 infra-live/
-  .github/workflows/terraform-pr.yml      <- pipelines/workflows/terraform-pr.yml
-  .github/workflows/terraform-apply.yml   <- pipelines/workflows/terraform-apply.yml
+  .github/workflows/terraform-pr.yml      <- ci/infra-live/workflows/terraform-pr.yml
+  .github/workflows/terraform-apply.yml   <- ci/infra-live/workflows/terraform-apply.yml
   .github/CODEOWNERS                      <- "* @RonnieBoi1996"
   ci/                                     <- this repo's ci/ folder, unchanged
   .tflint.hcl                             <- this repo's .tflint.hcl, unchanged
@@ -36,7 +36,7 @@ Only the `env:` block differs, and [sync.py](sync.py) generates the copies:
 | Stacks applied by CI | `sandbox` (infra/ is applied by hand) | every `stacks/*` |
 | State key prefix | (none) | `infra-live/` |
 
-After changing a workflow in `.github/workflows/`, run `python3 pipelines/sync.py`.
+After changing a workflow in `.github/workflows/`, run `python3 ci/infra-live/sync.py`.
 A test fails if the copies are stale.
 
 ## Setting up infra-live
@@ -45,4 +45,4 @@ A test fails if the copies are stale.
    only one allowed straight to `main`; after step 2, everything goes through PRs).
 2. `scripts/github_setup.sh RonnieBoi1996/infra-live all` (from this repo). It
    sets the secrets, the `production` environment and the rulesets, as described
-   in [docs/github-setup.md](../docs/github-setup.md).
+   in [docs/setup/github-setup.md](../../docs/setup/github-setup.md).

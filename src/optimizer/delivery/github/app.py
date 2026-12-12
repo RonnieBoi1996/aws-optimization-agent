@@ -8,7 +8,7 @@ The App's private key lives outside the repo (default
   3. hands that token to the GitHub MCP server through its environment only
      (never a command-line argument, never a log line).
 
-Setup: docs/github-app.md.
+Setup: docs/setup/github-app.md.
 """
 
 from __future__ import annotations
@@ -33,13 +33,13 @@ TOKEN_PERMISSIONS = {"contents": "write", "pull_requests": "write"}
 def _env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        raise RuntimeError(f"{name} is not set (see docs/github-app.md)")
+        raise RuntimeError(f"{name} is not set (see docs/setup/github-app.md)")
     return value
 
 
 def load_key(path: Path) -> str:
     if not path.exists():
-        raise RuntimeError(f"GitHub App private key not found at {path} (see docs/github-app.md)")
+        raise RuntimeError(f"GitHub App private key not found at {path} (see docs/setup/github-app.md)")
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise RuntimeError(f"{path} is readable by other users; run: chmod 600 {path}")
     return path.read_text(encoding="utf-8")

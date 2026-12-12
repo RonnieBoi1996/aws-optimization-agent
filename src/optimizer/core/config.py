@@ -99,7 +99,7 @@ class SynthesizerConfig(_Strict):
 
 
 class LedgerConfig(_Strict):
-    """Decision memory (rule R0). See src/optimizer/ledger.py."""
+    """Decision memory (rule R0). See src/optimizer/arbitration/ledger.py."""
     enabled: bool = True
     suppress_days: int = Field(default=90, gt=0)       # a rejected suggestion stays dropped this long...
     snooze_days: int = Field(default=7, gt=0)          # ...a snoozed one this long

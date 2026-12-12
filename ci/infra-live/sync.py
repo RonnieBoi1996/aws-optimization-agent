@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate pipelines/workflows/ (for infra-live) from .github/workflows/.
+"""Generate ci/infra-live/workflows/ (for infra-live) from .github/workflows/.
 
-Run after changing either workflow:  python3 pipelines/sync.py
+Run after changing either workflow:  python3 ci/infra-live/sync.py
 tests/ci/test_pipelines_in_sync.py fails if you forget.
 
 The two repos' workflows are identical except for the repo-specific settings
@@ -13,9 +13,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / ".github" / "workflows"
-DST = ROOT / "pipelines" / "workflows"
+DST = ROOT / "ci" / "infra-live" / "workflows"
 
 # (exact text in this repo's workflow, replacement for infra-live)
 REPLACEMENTS = {
@@ -33,7 +33,7 @@ REPLACEMENTS = {
     ],
 }
 
-HEADER = ("# GENERATED from aws-optimization-agent/.github/workflows by pipelines/sync.py.\n"
+HEADER = ("# GENERATED from aws-optimization-agent/.github/workflows by ci/infra-live/sync.py.\n"
           "# Copy into infra-live/.github/workflows/. Don't edit this copy by hand.\n\n")
 
 
@@ -41,7 +41,7 @@ def render(name: str) -> str:
     text = (SRC / name).read_text(encoding="utf-8")
     for old, new in REPLACEMENTS[name]:
         if old not in text:
-            raise SystemExit(f"{name}: expected text not found, update pipelines/sync.py:\n{old}")
+            raise SystemExit(f"{name}: expected text not found, update ci/infra-live/sync.py:\n{old}")
         text = text.replace(old, new)
     return HEADER + text
 
@@ -50,7 +50,7 @@ def main() -> int:
     DST.mkdir(parents=True, exist_ok=True)
     for name in REPLACEMENTS:
         (DST / name).write_text(render(name), encoding="utf-8")
-        print(f"wrote pipelines/workflows/{name}")
+        print(f"wrote ci/infra-live/workflows/{name}")
     return 0
 
 

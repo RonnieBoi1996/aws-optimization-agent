@@ -110,7 +110,7 @@ def test_graph_records_p99_for_services_with_an_sla(config, tmp_path):
 
 
 def _load_dashboards_module():
-    spec = importlib.util.spec_from_file_location("dashboards", REPO_ROOT / "monitoring" / "dashboards.py")
+    spec = importlib.util.spec_from_file_location("dashboards", REPO_ROOT / "monitoring" / "grafana" / "generate.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -120,7 +120,7 @@ def test_dashboards_are_generated_and_committed_in_sync():
     mod = _load_dashboards_module()
     for d in (mod.overview(), mod.agents(), mod.latency(), mod.quality()):
         committed = json.loads((REPO_ROOT / "monitoring" / "grafana" / "dashboards" / f"{d['uid']}.json").read_text())
-        assert committed == json.loads(json.dumps(d)), f"run `uv run python monitoring/dashboards.py` ({d['uid']})"
+        assert committed == json.loads(json.dumps(d)), f"run `uv run python monitoring/grafana/generate.py` ({d['uid']})"
         ids = [p["id"] for p in d["panels"]]
         assert len(ids) == len(set(ids))
         for p in d["panels"]:

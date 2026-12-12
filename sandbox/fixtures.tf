@@ -1,5 +1,5 @@
 # M4 eval fixtures: known problems the Cost agent should (or must not) find.
-# The ground truth is in evals/cases.yaml, matched by the `eval_case` tag.
+# The ground truth is in evals/live/cases.yaml, matched by the `eval_case` tag.
 #
 # Names are deliberately neutral ("sandbox-web-1", not "idle-instance"): the
 # agent sees Name tags, and a name that gives away the answer would make the

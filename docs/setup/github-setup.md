@@ -1,7 +1,7 @@
 # GitHub setup for the Terraform pipeline
 
 Applies to both repos (`aws-optimization-agent` and `infra-live`). Everything
-below is applied by [scripts/github_setup.sh](../scripts/github_setup.sh), so
+below is applied by [scripts/github_setup.sh](../../scripts/github_setup.sh), so
 this page explains *what* it sets and *why*.
 
 ```bash

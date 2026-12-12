@@ -7,7 +7,7 @@ Two ways to run it:
 - **Live** (this page): the seeded sandbox in the real account. A smoke test for
   when tools or AWS APIs change.
 
-[cases.yaml](cases.yaml) is the ground truth for the fixtures seeded by
+[cases.yaml](live/cases.yaml) is the ground truth for the fixtures seeded by
 [sandbox/fixtures.tf](../sandbox/fixtures.tf) (cost) and [sandbox/iam.tf](../sandbox/iam.tf) (IAM). Each case names a resource by its
 `eval_case` tag, so no account IDs or resource IDs are committed.
 

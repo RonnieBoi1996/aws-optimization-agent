@@ -1,8 +1,8 @@
 # Handoff: AWS optimization agent
 
 State as of **2026-12-02**, `main` at `4ba327e` (PR #22). All PRs are merged and nothing is
-open. 223 tests pass. Read this first, then [README.md](README.md). The original
-specification is [CLAUDE_CODE_PROMPT.md](CLAUDE_CODE_PROMPT.md).
+open. 223 tests pass. Read this first, then [README.md](../README.md). The original
+specification is [CLAUDE_CODE_PROMPT.md](../CLAUDE_CODE_PROMPT.md).
 
 ## 1. What this is
 
@@ -22,9 +22,9 @@ Agents never change AWS. Everything they do is read-only.
    - `infra/` is applied by hand, with the admin SSO profile.
 3. **No merge rights for the agent.** The App can't approve, can't merge, and isn't on the bypass list.
 4. **The optimizer's own identity is off-limits.** This means `/optimizer/` roles and policies, CI roles, detection resources, and their files.
-   - Enforced by `src/optimizer/protection.py` (R1).
-   - Also by `src/optimizer/iac/paths.py`, where only `sandbox/` is editable in this repo.
-5. **Arbitration is deterministic Python** (`src/optimizer/rules.py`). No model decides.
+   - Enforced by `src/optimizer/safety/protection.py` (R1).
+   - Also by `src/optimizer/delivery/synthesis/paths.py`, where only `sandbox/` is editable in this repo.
+5. **Arbitration is deterministic Python** (`src/optimizer/arbitration/rules.py`). No model decides.
 6. **No vector DB or RAG.** Decision memory is an exact-match ledger (see section 3).
 7. **All AWS data, repo files, tags and docs are untrusted.**
    - They're wrapped in `<untrusted_data>` (`scrub.untrusted_block`).
@@ -58,34 +58,34 @@ Agents never change AWS. Everything they do is read-only.
            write_output         out/<run_id>/  (summary.md, *.json, changes/)
 ```
 
-Code: `src/optimizer/graph.py`. Driver, checkpointing and resume: `src/optimizer/run.py`.
+Code: `src/optimizer/pipeline/graph.py`. Driver, checkpointing and resume: `src/optimizer/pipeline/run.py`.
 
 ### The agents
 
-All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Each has its own aws-insights MCP server and talks to the model through the Anthropic SDK directly (`src/optimizer/llm.py`, prompt caching).
+All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Each has its own aws-insights MCP server and talks to the model through the Anthropic SDK directly (`src/optimizer/core/llm.py`, prompt caching).
 
 | Agent | File | Tools (MCP server) | Proposes |
 | --- | --- | --- | --- |
-| Cost | `src/optimizer/agents/cost.py` | `insights/cost_server.py`: `get_idle_ec2`, `get_unattached_ebs`, `get_rightsizing_recommendations` (Compute Optimizer EC2), `get_lambda_rightsizing` (Compute Optimizer Lambda, with projected P99 increase), `get_storage_class_candidates`, `get_cost_by_service` (Cost Explorer, cached 6 h) | delete, stop, resize_down, storage_class |
-| IAM | `src/optimizer/agents/iam.py` | `insights/iam_server.py`: `list_roles_summary`, `get_role_permissions` (with deterministic breadth findings), `get_policy_validation` (Access Analyzer + breadth check), `get_unused_permissions` (off: billed per role) | narrow_permissions (inline/customer policy only; boundary, trust and path frozen) |
-| Latency | `src/optimizer/agents/latency.py` | `insights/latency_server.py`: `get_p99_by_service` (Lambda Duration / ALB P99), `get_lambda_cold_starts`, `get_rds_top_waits` (Performance Insights by wait event, never by SQL) | resize_up (Lambda memory) |
+| Cost | `src/optimizer/agents/cost/agent.py` | `agents/cost/server.py`: `get_idle_ec2`, `get_unattached_ebs`, `get_rightsizing_recommendations` (Compute Optimizer EC2), `get_lambda_rightsizing` (Compute Optimizer Lambda, with projected P99 increase), `get_storage_class_candidates`, `get_cost_by_service` (Cost Explorer, cached 6 h) | delete, stop, resize_down, storage_class |
+| IAM | `src/optimizer/agents/iam/agent.py` | `agents/iam/server.py`: `list_roles_summary`, `get_role_permissions` (with deterministic breadth findings), `get_policy_validation` (Access Analyzer + breadth check), `get_unused_permissions` (off: billed per role) | narrow_permissions (inline/customer policy only; boundary, trust and path frozen) |
+| Latency | `src/optimizer/agents/latency/agent.py` | `agents/latency/server.py`: `get_p99_by_service` (Lambda Duration / ALB P99), `get_lambda_cold_starts`, `get_rds_top_waits` (Performance Insights by wait event, never by SQL) | resize_up (Lambda memory) |
 
 **Common to all three:**
-- Each tool server runs as a subprocess and refuses to start unless it runs as `optimizer-agent-read` (`aws_session.py`).
+- Each tool server runs as a subprocess and refuses to start unless it runs as `optimizer-agent-read` (`aws/session.py`).
 - Tool names and descriptions are fixed text, so prompt caching works.
 - The same `build_server()` serves live AWS (`Live*Tools`) and the replay eval.
 
-**Synthesizer** (`src/optimizer/iac/`): Sonnet with the Terraform docs MCP server.
+**Synthesizer** (`src/optimizer/delivery/`): Sonnet with the Terraform docs MCP server.
 - It turns one approved proposal into exact search-and-replace edits.
-- Code then checks them (`iac/checks.py`):
+- Code then checks them (`delivery/synthesis/checks.py`):
   - only `.tf` files, and only inside the stack;
   - exactly **one** plan address, which must already exist;
   - no IAM, except the IAM agent editing a policy;
   - the two-step snapshot-before-delete;
   - `terraform fmt` and `validate`.
-- `optimizer pr` (`iac/publisher.py`) opens the PR through the official GitHub MCP server, acting as the GitHub App.
+- `optimizer pr` (`delivery/github/publisher.py`) opens the PR through the official GitHub MCP server, acting as the GitHub App.
 
-### Rules (`src/optimizer/rules.py`, first match wins)
+### Rules (`src/optimizer/arbitration/rules.py`, first match wins)
 
 | Rule | When | Outcome |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | Gate brief built by code, not Sonnet | It shows exactly what the rules saw, invents nothing and costs nothing. This deviates from spec §3; the user was told. |
 | R3/R4/R6 interpretation choices | Documented at the top of `rules.py`. In each case the cautious reading was chosen: e.g. R4 drops only a change that *crosses* the SLA, and R6 with no latency estimate approves only if availability isn't affected. |
 | Cold starts measured by a log metric filter, not Logs Insights | The agent role stays denied `logs:StartQuery`, because it reads log contents. Each function's own Terraform adds the filter: example in `sandbox/latency.tf`, namespace `Optimizer/LambdaColdStarts`. |
-| Encrypted CI results (`src/optimizer/seal.py`) | Public repo, so logs and artifacts are readable by anyone. Encryption is RSA-OAEP plus AES-256-GCM. The private key is at `~/.config/aws-optimizer/results-key.pem` and the public key is the repo variable `RESULTS_PUBLIC_KEY`. |
+| Encrypted CI results (`src/optimizer/ops/seal.py`) | Public repo, so logs and artifacts are readable by anyone. Encryption is RSA-OAEP plus AES-256-GCM. The private key is at `~/.config/aws-optimizer/results-key.pem` and the public key is the repo variable `RESULTS_PUBLIC_KEY`. |
 | Local Grafana, not CloudWatch | Free and private. It's fed from the run logs, which hold CI runs too after `fetch-runs`. CloudWatch would need a writing identity and monthly fees. |
 | Ledger plus R0, not RAG | "Rejected resize_up on X" is an exact lookup by (resource, `change_kind`), and the answer must be deterministic. The ledger is compiled by code, so nobody types it. A bad ledger can only hide proposals. |
 | `change_kind` is a fixed enum on every proposal | So repeats match exactly |
@@ -190,7 +190,7 @@ Nothing is mid-change. Two things are waiting on time or data:
 6. **Agent output is nondeterministic.** For example, the Cost agent once marked an EC2 resize as not affecting availability. The prompt now states that a resize always does. Use `optimizer eval --replay --repeat 3` to check stability after prompt changes.
 7. **The live sandbox has no EC2 fixtures.** They were removed to save money. The oversized and post-mortem EC2 cases are proven on replay only, and the live `cases.yaml` reports them as `not_seeded`.
 8. **`infra-live` (the target repo) isn't set up.**
-   - Its workflows aren't copied from `pipelines/`.
+   - Its workflows aren't copied from `ci/infra-live/`.
    - `scripts/github_setup.sh` hasn't been run on it.
    - Agent PRs currently go only to this repo's `sandbox/`.
 9. **Applying `infra/` locally needs the alert email,** or the SNS subscriptions are destroyed. This happened once.
@@ -260,7 +260,7 @@ gh workflow run optimizer-shadow.yml --repo RonnieBoi1996/aws-optimization-agent
 ```bash
 uv run optimizer monitoring up     # http://127.0.0.1:3000, user admin, password in ~/.config/aws-optimizer/monitoring.env
 uv run optimizer ingest --github   # normally automatic after runs; --github adds PR states
-uv run python monitoring/dashboards.py   # after editing dashboards (a test checks they're in sync)
+uv run python monitoring/grafana/generate.py   # after editing dashboards (a test checks they're in sync)
 uv run optimizer monitoring down
 ```
 
@@ -285,14 +285,20 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 | --- | --- |
 | `config.yaml` | models, budgets, thresholds, ledger, GitHub targets, agents |
 | `context/<service>/` | `constraints.yaml` + `docs/` per service (untrusted data for the agents) |
-| `src/optimizer/graph.py`, `run.py` | the graph; run / resume / checkpoint (`runs/checkpoints.sqlite`) |
-| `src/optimizer/agents/`, `insights/` | agents and their tool servers |
-| `src/optimizer/validate.py`, `protection.py`, `rules.py`, `gate.py`, `ledger.py` | validation, R1, R0–R8, human gate, decision memory |
-| `src/optimizer/iac/` | synthesizer, checks, GitHub App auth, publisher |
-| `src/optimizer/evals.py`, `replay.py`, `evals/` | live eval (`cases.yaml`), replay scenarios (`evals/replay/*.yaml`) |
-| `src/optimizer/report.py`, `audit.py`, `seal.py`, `monitoring.py`, `tracing.py` | ops |
-| `monitoring/` | docker compose, Grafana provisioning, dashboards as code |
-| `infra/`, `sandbox/`, `ci/`, `.github/workflows/`, `pipelines/` | Terraform, CI scripts, workflows (`pipelines/` = copy for infra-live) |
+| `src/optimizer/cli/` | `optimizer` command: `run_cmds` (run, resume, pr), `eval_cmds`, `ops_cmds` |
+| `src/optimizer/core/` | config, data shapes (`schemas.py`), the model client (`llm.py`) |
+| `src/optimizer/pipeline/` | the LangGraph graph; run / resume / checkpoint (`runs/checkpoints.sqlite`); context loading; outputs |
+| `src/optimizer/agents/` | `loop.py` (the shared tool loop) + `cost/`, `iam/`, `latency/`, each with `agent.py`, `tools.py`, `server.py` |
+| `src/optimizer/aws/` | read-only session with identity check, pricing, cache |
+| `src/optimizer/safety/` | secret scrubbing, protected resources (R1), validation |
+| `src/optimizer/arbitration/` | conflicts, rules R0–R8, human gate, decision ledger |
+| `src/optimizer/delivery/` | `synthesis/` (synthesizer, edits, checks, paths), `github/` (App auth, publisher), PR text |
+| `src/optimizer/evaluation/` | live eval (`evals/live/cases.yaml`), replay (`evals/replay/*.yaml`) |
+| `src/optimizer/observability/`, `ops/` | run logs, tracing, monitoring ingest, report; write audit, sealed results, smoke test |
+| `tests/<area>/` | mirrors `src/optimizer/<area>/`; shared doubles in `tests/fakes.py`; CI script tests in `tests/ci/` |
+| `monitoring/` | docker compose, Grafana provisioning, dashboards as code (`grafana/generate.py`) |
+| `infra/`, `sandbox/` | Terraform: applied by hand / by CI |
+| `ci/`, `.github/workflows/` | CI scripts (stay at `ci/*.py`: the PR workflow runs them from a trusted checkout of main) and workflows; `ci/infra-live/` = workflow copies for infra-live |
 | `runs/<run_id>.jsonl`, `out/<run_id>/` | run logs (source of truth) and outputs; both git-ignored |
 | `~/.config/aws-optimizer/` | env file, GitHub App key, results key, monitoring passwords (all 600, never committed) |
 
