@@ -17,7 +17,7 @@ from optimizer.core.llm import LLM, build_request
 from optimizer.observability.logs import RunLog
 from optimizer.pipeline.graph import Runtime, build_graph
 from optimizer.safety.protection import protection_reason
-from test_cost_agent import FakeTagging, block, config, fake_tools_server, msg, proposal, script_happy, write_service  # noqa: F401
+from fakes import FakeTagging, block, fake_tools_server, msg, proposal, script_happy, write_service
 
 ACCT = "123456789012"
 ROLE = f"arn:aws:iam::{ACCT}:role/workload/sandbox-reports-reader"

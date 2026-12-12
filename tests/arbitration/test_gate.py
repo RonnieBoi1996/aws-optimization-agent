@@ -14,7 +14,7 @@ from optimizer.evaluation.replay import load_scenario, replay_servers
 from optimizer.observability.logs import RunLog
 from optimizer.pipeline.graph import Runtime
 from optimizer.pipeline.run import drive
-from test_cost_agent import block, config, msg, proposal  # noqa: F401
+from fakes import block, msg, proposal
 
 BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
 DATA_VOL = "arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000001"

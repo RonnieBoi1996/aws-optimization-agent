@@ -15,7 +15,7 @@ from optimizer.agents.latency import server as latency_server
 from optimizer.agents.loop import SUBMIT_TOOL_NAME
 from optimizer.core.config import REPO_ROOT
 from optimizer.evaluation.replay import FAKE_ACCOUNT, ReplayTools, load_scenario, replay_servers, run_scenario, scenario_paths
-from test_cost_agent import block, config, msg, proposal  # noqa: F401
+from fakes import block, msg, proposal
 
 BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
 DATA_VOL = "arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000001"

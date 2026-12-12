@@ -23,7 +23,7 @@ from optimizer.delivery.synthesis.edits import Edit, EditError, apply_edits, uni
 from optimizer.delivery.synthesis.paths import PathRefused, check_file, check_stack
 from optimizer.delivery.synthesis.synthesizer import SUBMIT, Synthesizer, build_prefix, build_context, check_change, write_change
 from optimizer.observability.logs import RunLog
-from test_cost_agent import ScriptedClient, block, msg, proposal
+from fakes import ScriptedClient, block, msg, proposal
 
 TARGETS = {"aws-optimization-agent": ["sandbox"], "infra-live": ["stacks/*"]}
 ACCT = "123456789012"
