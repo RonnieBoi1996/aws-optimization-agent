@@ -9,14 +9,14 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 from moto import mock_aws
 
-from optimizer.agents.base import SUBMIT_TOOL_NAME
-from optimizer.agents.iam import SYSTEM_PROMPT, build_prefix, build_task
-from optimizer.graph import Runtime, build_graph
-from optimizer.insights import iam_tools
-from optimizer.insights.iam_tools import IamClients, analyze_policy
-from optimizer.llm import LLM, build_request
-from optimizer.logging_setup import RunLog
-from optimizer.protection import protection_reason
+from optimizer.agents.iam import tools as iam_tools
+from optimizer.agents.iam.agent import SYSTEM_PROMPT, build_prefix, build_task
+from optimizer.agents.iam.tools import IamClients, analyze_policy
+from optimizer.agents.loop import SUBMIT_TOOL_NAME
+from optimizer.core.llm import LLM, build_request
+from optimizer.observability.logs import RunLog
+from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.safety.protection import protection_reason
 from test_cost_agent import FakeTagging, block, config, fake_tools_server, msg, proposal, script_happy, write_service  # noqa: F401
 
 ACCT = "123456789012"

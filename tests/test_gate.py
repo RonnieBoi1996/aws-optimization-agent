@@ -6,14 +6,14 @@ import json
 
 import pytest
 
-from optimizer.agents.base import SUBMIT_TOOL_NAME
-from optimizer.config import REPO_ROOT
-from optimizer.gate import CliReviewer, HumanAnswer, QuitForNow, build_brief, is_override
-from optimizer.graph import Runtime
-from optimizer.llm import LLM
-from optimizer.logging_setup import RunLog
-from optimizer.replay import load_scenario, replay_servers
-from optimizer.run import drive
+from optimizer.agents.loop import SUBMIT_TOOL_NAME
+from optimizer.arbitration.gate import CliReviewer, HumanAnswer, QuitForNow, build_brief, is_override
+from optimizer.core.config import REPO_ROOT
+from optimizer.core.llm import LLM
+from optimizer.evaluation.replay import load_scenario, replay_servers
+from optimizer.observability.logs import RunLog
+from optimizer.pipeline.graph import Runtime
+from optimizer.pipeline.run import drive
 from test_cost_agent import block, config, msg, proposal  # noqa: F401
 
 BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"

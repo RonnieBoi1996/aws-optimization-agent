@@ -1,7 +1,7 @@
 import json
 
-from optimizer.logging_setup import RunLog
-from optimizer.scrub import REDACTED, scrub, untrusted_block
+from optimizer.observability.logs import RunLog
+from optimizer.safety.scrub import REDACTED, scrub, untrusted_block
 
 # Fake credentials, built at runtime so secret scanners don't flag this file.
 FAKE_AKID = "AKIA" + "ABCDEFGHIJKLMNOP"

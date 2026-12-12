@@ -10,15 +10,15 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
-from optimizer.agents.base import SUBMIT_TOOL_NAME, run_tool_loop
-from optimizer.agents.cost import SYSTEM_PROMPT, build_prefix, build_task
-from optimizer.config import load_config
-from optimizer.context import load_context
-from optimizer.graph import Runtime, build_graph
-from optimizer.llm import LLM, build_request
-from optimizer.logging_setup import RunLog
-from optimizer.protection import protection_reason
-from optimizer.validate import validate
+from optimizer.agents.cost.agent import SYSTEM_PROMPT, build_prefix, build_task
+from optimizer.agents.loop import SUBMIT_TOOL_NAME, run_tool_loop
+from optimizer.core.config import load_config
+from optimizer.core.llm import LLM, build_request
+from optimizer.observability.logs import RunLog
+from optimizer.pipeline.context import load_context
+from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.safety.protection import protection_reason
+from optimizer.safety.validate import validate
 
 ACCT = "123456789012"
 VOL = f"arn:aws:ec2:eu-west-1:{ACCT}:volume/vol-0abc"
@@ -96,7 +96,7 @@ def config(tmp_path):
 
 
 async def _loop(llm, task="t"):
-    from optimizer.agents.cost import build_prefix
+    from optimizer.agents.cost.agent import build_prefix
     srv = fake_tools_server()
     async with Client(srv) as client:
         prefix = build_prefix((await client.list_tools()).tools, "ctx")

@@ -14,14 +14,15 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver import MCPServer
 
-from optimizer.config import load_config
-from optimizer.iac import checks, render
-from optimizer.iac.edits import Edit, EditError, apply_edits, unified_diff
-from optimizer.iac.paths import PathRefused, check_file, check_stack
-from optimizer.iac.publisher import ALLOWED_TOOLS, GitHubTools, publish
-from optimizer.iac.synthesizer import SUBMIT, Synthesizer, build_prefix, build_context, check_change, write_change
-from optimizer.llm import LLM, build_request
-from optimizer.logging_setup import RunLog
+from optimizer.core.config import load_config
+from optimizer.core.llm import LLM, build_request
+from optimizer.delivery import render
+from optimizer.delivery.github.publisher import ALLOWED_TOOLS, GitHubTools, publish
+from optimizer.delivery.synthesis import checks
+from optimizer.delivery.synthesis.edits import Edit, EditError, apply_edits, unified_diff
+from optimizer.delivery.synthesis.paths import PathRefused, check_file, check_stack
+from optimizer.delivery.synthesis.synthesizer import SUBMIT, Synthesizer, build_prefix, build_context, check_change, write_change
+from optimizer.observability.logs import RunLog
 from test_cost_agent import ScriptedClient, block, msg, proposal
 
 TARGETS = {"aws-optimization-agent": ["sandbox"], "infra-live": ["stacks/*"]}
@@ -394,7 +395,7 @@ def test_app_jwt_and_scoped_installation_token(tmp_path, monkeypatch):
     import jwt as pyjwt
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
-    from optimizer.iac import github_app
+    from optimizer.delivery.github import app as github_app
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,

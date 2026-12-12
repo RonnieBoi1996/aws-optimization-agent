@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from optimizer.config import load_config
-from optimizer.llm import LLM, BudgetExceeded, PromptPrefix, build_request
-from optimizer.scrub import untrusted_block
+from optimizer.core.config import load_config
+from optimizer.core.llm import LLM, BudgetExceeded, PromptPrefix, build_request
+from optimizer.safety.scrub import untrusted_block
 
 TOOLS = (
     {"name": "get_idle_ec2", "description": "List idle EC2 instances.",

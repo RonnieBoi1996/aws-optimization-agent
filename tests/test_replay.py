@@ -9,10 +9,12 @@ import pytest
 import yaml
 from mcp import Client
 
-from optimizer.agents.base import SUBMIT_TOOL_NAME
-from optimizer.config import REPO_ROOT
-from optimizer.insights import cost_server, iam_server, latency_server
-from optimizer.replay import FAKE_ACCOUNT, ReplayTools, load_scenario, replay_servers, run_scenario, scenario_paths
+from optimizer.agents.cost import server as cost_server
+from optimizer.agents.iam import server as iam_server
+from optimizer.agents.latency import server as latency_server
+from optimizer.agents.loop import SUBMIT_TOOL_NAME
+from optimizer.core.config import REPO_ROOT
+from optimizer.evaluation.replay import FAKE_ACCOUNT, ReplayTools, load_scenario, replay_servers, run_scenario, scenario_paths
 from test_cost_agent import block, config, msg, proposal  # noqa: F401
 
 BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
@@ -29,7 +31,7 @@ def test_committed_scenarios_load_and_use_the_fake_account(path):
     assert (REPO_ROOT / sc.context_dir).is_dir()
     assert "{{" not in json.dumps(sc.tools)  # every time token expanded
     # Every case resolves to a fixture the scorer can see (else it's silently "not_seeded").
-    from optimizer.replay import inventory
+    from optimizer.evaluation.replay import inventory
     assert set(inventory(sc).by_case) == {c.id for c in sc.cases}
 
 

@@ -8,9 +8,10 @@ from types import SimpleNamespace
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from optimizer import report, seal
-from optimizer.audit import agent_write_events, split
 from optimizer.cli import main as cli
+from optimizer.observability import report
+from optimizer.ops import seal
+from optimizer.ops.audit import agent_write_events, split
 
 ACCT = "111122223333"
 

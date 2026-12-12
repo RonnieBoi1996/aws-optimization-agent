@@ -8,11 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from optimizer import ledger
-from optimizer.config import LedgerConfig, Thresholds
-from optimizer.ledger import Entry
-from optimizer.rules import RuleContext, decide_all, detect_conflicts, evaluate
-from optimizer.schemas import Proposal, ServiceConstraints
+from optimizer.arbitration import ledger
+from optimizer.arbitration.conflicts import detect_conflicts
+from optimizer.arbitration.ledger import Entry
+from optimizer.arbitration.rules import RuleContext, decide_all, evaluate
+from optimizer.core.config import LedgerConfig, Thresholds
+from optimizer.core.schemas import Proposal, ServiceConstraints
 
 NOW = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
 FN = "arn:aws:lambda:eu-west-1:111122223333:function:checkout"
@@ -174,7 +175,7 @@ def test_round_trip_and_missing_object_is_empty():
 
 
 def test_sync_only_writes_as_the_ledger_writer(tmp_path, monkeypatch):
-    from optimizer.config import load_config
+    from optimizer.core.config import load_config
     monkeypatch.setenv("OPTIMIZER_AWS_ACCOUNT_ID", "111122223333")
     cfg = load_config()
     cfg.paths.runs_dir = str(tmp_path / "runs")

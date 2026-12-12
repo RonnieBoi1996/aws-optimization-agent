@@ -7,12 +7,12 @@ import json
 
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
-from optimizer import monitoring, tracing
-from optimizer.agents.base import SUBMIT_TOOL_NAME
-from optimizer.config import REPO_ROOT
-from optimizer.graph import Runtime, build_graph
-from optimizer.llm import LLM
-from optimizer.logging_setup import RunLog
+from optimizer.agents.loop import SUBMIT_TOOL_NAME
+from optimizer.core.config import REPO_ROOT
+from optimizer.core.llm import LLM
+from optimizer.observability import monitoring, tracing
+from optimizer.observability.logs import RunLog
+from optimizer.pipeline.graph import Runtime, build_graph
 from test_cost_agent import ScriptedClient, block, config, fake_tools_server, msg, write_service  # noqa: F401
 
 RID = "20261202T060000Z-mon001"

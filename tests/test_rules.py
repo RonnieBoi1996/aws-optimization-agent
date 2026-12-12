@@ -3,10 +3,10 @@ spec asks for, and conflict handling. Pure Python: no AWS, no model."""
 
 import pytest
 
-from optimizer.config import Thresholds
-from optimizer.rules import (Conflict, RuleContext, decide_all, detect_conflicts, doc_mentions, evaluate,
-                             recommend_pair)
-from optimizer.schemas import Proposal, ServiceConstraints, ThresholdOverrides
+from optimizer.arbitration.conflicts import Conflict, detect_conflicts
+from optimizer.arbitration.rules import RuleContext, decide_all, doc_mentions, evaluate, recommend_pair
+from optimizer.core.config import Thresholds
+from optimizer.core.schemas import Proposal, ServiceConstraints, ThresholdOverrides
 
 ACCT = "111122223333"
 VOL = f"arn:aws:ec2:eu-west-1:{ACCT}:volume/vol-0001"

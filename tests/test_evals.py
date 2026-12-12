@@ -6,8 +6,8 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from optimizer.evals import Case, SandboxInventory, Seeded, find_seeded, load_cases, run_time_from_id, score
-from optimizer.protection import protection_reason
+from optimizer.evaluation.live import Case, SandboxInventory, Seeded, find_seeded, load_cases, run_time_from_id, score
+from optimizer.safety.protection import protection_reason
 
 A = "123456789012"
 RUN_ID = "20261201T120000Z-abc123"
@@ -158,8 +158,8 @@ def test_find_seeded_uses_tags_skips_terminated_and_snapshots():
 
 def test_repo_context_loads_with_fixture_services():
     """The committed context/ must parse; a typo there would only show up in a live run."""
-    from optimizer.config import REPO_ROOT
-    from optimizer.context import load_context
+    from optimizer.core.config import REPO_ROOT
+    from optimizer.pipeline.context import load_context
     ctx = load_context(REPO_ROOT / "context", {ARN["instance/i-pm"]: {"service": "sandbox-reports"},
                                               ARN["volume/vol-keep"]: {"service": "sandbox", "Name": "sandbox-archive-vol"}})
     assert set(ctx.services) == {"_default", "sandbox", "sandbox-reports"}
@@ -177,7 +177,7 @@ def test_skipped_reason_explains_a_miss():
 
 
 def test_clean_skipped_drops_junk_and_scrubs():
-    from optimizer.agents.base import clean_skipped
+    from optimizer.agents.loop import clean_skipped
     out = clean_skipped([{"resource_arn": "arn:aws:ec2:r:1:volume/v", "reason": "key AKIAABCDEFGHIJKLMNOP"},
                          {"resource_arn": 5, "reason": "x"}, "junk"])
     assert len(out) == 1 and "AKIAABCDEFGHIJKLMNOP" not in out[0]["reason"]

@@ -7,10 +7,12 @@ from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
 
-from optimizer.agents.latency import SYSTEM_PROMPT, build_prefix
-from optimizer.insights import cost_tools, latency_tools, pricing
-from optimizer.insights.latency_tools import COLD_START_NAMESPACE, LatencyClients
-from optimizer.validate import make_exists_fn
+from optimizer.agents.cost import tools as cost_tools
+from optimizer.agents.latency import tools as latency_tools
+from optimizer.agents.latency.agent import SYSTEM_PROMPT, build_prefix
+from optimizer.agents.latency.tools import COLD_START_NAMESPACE, LatencyClients
+from optimizer.aws import pricing
+from optimizer.safety.validate import make_exists_fn
 
 ACCT = "111122223333"
 FN_ARN = f"arn:aws:lambda:eu-west-1:{ACCT}:function:checkout"

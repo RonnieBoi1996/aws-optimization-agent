@@ -7,10 +7,11 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from optimizer.aws_session import WrongIdentity, check_identity
-from optimizer.insights import cost_tools, pricing
-from optimizer.insights.cache import cached
-from optimizer.insights.cost_tools import Clients, classify_idle, summarize_cost, summarize_ec2_recommendation
+from optimizer.agents.cost import tools as cost_tools
+from optimizer.agents.cost.tools import Clients, classify_idle, summarize_cost, summarize_ec2_recommendation
+from optimizer.aws import pricing
+from optimizer.aws.cache import cached
+from optimizer.aws.session import WrongIdentity, check_identity
 
 REGION = "eu-west-1"
 ACCOUNT = "123456789012"

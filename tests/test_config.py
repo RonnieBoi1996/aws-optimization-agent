@@ -2,7 +2,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from optimizer.config import DEFAULT_CONFIG_PATH, load_config
+from optimizer.core.config import DEFAULT_CONFIG_PATH, load_config
 
 
 def test_repo_config_loads_with_section_6_defaults():
