@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 
 class RunState(TypedDict, total=False):
     run_id: str
-    options: dict                      # {"synthesize", "gate", "open_prs"}: what `optimizer resume` re-uses
+    options: dict                      # {"synthesize", "gate", "open_prs", "agents"}: what `optimizer resume` re-uses
     tag_map: dict[str, dict[str, str]]
     constraints: dict[str, dict]       # service -> ServiceConstraints dump
     context_text: str

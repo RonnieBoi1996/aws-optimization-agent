@@ -10,6 +10,21 @@ import sys
 from datetime import datetime, timezone
 
 
+def _agent_list(text: str) -> list[str]:
+    """`--agents iam,cost` -> ["iam", "cost"]. Unknown names are an error, not silently skipped,
+    so a typo can't turn into "ran fewer agents than you thought"."""
+    from typing import get_args
+
+    from optimizer.schemas import AgentName
+    known = get_args(AgentName)
+    names = list(dict.fromkeys(n.strip() for n in text.split(",") if n.strip()))  # dedupe, keep order
+    if not names:
+        raise argparse.ArgumentTypeError("give at least one agent")
+    if bad := [n for n in names if n not in known]:
+        raise argparse.ArgumentTypeError(f"unknown agent(s): {', '.join(bad)}. Choose from: {', '.join(known)}")
+    return names
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="optimizer")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -24,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
                      help="Skip writing Terraform changes (saves one Sonnet loop per proposal)")
     run.add_argument("--no-gate", dest="gate", action="store_false",
                      help="Don't ask about escalations; leave them 'pending' (nothing escalated is synthesized)")
+    run.add_argument("--agents", type=_agent_list, metavar="NAMES",
+                     help="Comma-separated agents to run this time, e.g. iam or cost,latency "
+                          "(default: `agents` in config.yaml). Conflicts are only found between agents that ran")
     res = sub.add_parser("resume", help="Continue a paused run: answer the decisions still waiting")
     res.add_argument("--run-id", required=True)
     pr = sub.add_parser("pr", help="Open a GitHub PR for ONE synthesized change you picked")
@@ -77,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.dry_run and not args.synthesize:
                 parser.error("--no-dry-run needs synthesis (it opens PRs for the written changes)")
             from optimizer.run import execute_run
-            execute_run(synthesize=args.synthesize, gate=args.gate, open_prs=not args.dry_run)
+            execute_run(synthesize=args.synthesize, gate=args.gate, open_prs=not args.dry_run, agents=args.agents)
             return 0
         if args.command == "resume":
             from optimizer.run import resume_run
