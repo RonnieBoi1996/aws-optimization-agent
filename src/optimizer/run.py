@@ -130,18 +130,25 @@ def _reviewer(gate: bool):
     return CliReviewer() if gate and sys.stdin.isatty() else None
 
 
-def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = False) -> str:
-    """Run the graph once; return the run ID (out/<run_id>/)."""
+def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = False,
+                agents: list[str] | None = None) -> str:
+    """Run the graph once; return the run ID (out/<run_id>/).
+
+    agents: run only these (`--agents`); default is `agents` in config.yaml."""
     setup_logging()
     setup_tracing()
     config = load_config()
+    if agents:
+        config.agents = agents
     run_id = new_run_id()
     workdir = Path(tempfile.mkdtemp(prefix="optimizer-run-"))  # target repo clones; deleted below
     rt = _runtime(config, run_id, synthesize, gate, workdir)
     rt.run_log.event("run_start", mode="dry_run" if not open_prs else "open_prs", agents=config.agents,
                      synthesize=synthesize, gate=gate,
                      host="ci" if os.environ.get("GITHUB_ACTIONS") == "true" else "local")
-    start = {"run_id": run_id, "options": {"synthesize": synthesize, "gate": gate, "open_prs": open_prs}}
+    # The agent list is saved with the run: resume must rebuild the SAME graph it paused in.
+    start = {"run_id": run_id, "options": {"synthesize": synthesize, "gate": gate, "open_prs": open_prs,
+                                           "agents": list(config.agents)}}
     db = config.resolve(config.paths.runs_dir) / CHECKPOINT_DB
     try:
         final = asyncio.run(drive(rt, run_id, start, _reviewer(gate), db))
@@ -164,6 +171,8 @@ def resume_run(run_id: str) -> int:
     config = load_config()
     db = config.resolve(config.paths.runs_dir) / CHECKPOINT_DB
     options = _saved_options(run_id, db)
+    if options.get("agents"):  # runs from before --agents existed used config.yaml's list
+        config.agents = options["agents"]
     workdir = Path(tempfile.mkdtemp(prefix="optimizer-run-"))
     rt = _runtime(config, run_id, options.get("synthesize", True), True, workdir)
     rt.run_log.event("run_resumed")

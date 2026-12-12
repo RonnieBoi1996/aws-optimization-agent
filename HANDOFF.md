@@ -237,6 +237,7 @@ AWS_PROFILE=agent-dev uv run optimizer eval --run  # live sandbox eval (smoke te
 ```bash
 AWS_PROFILE=agent-dev uv run optimizer run                 # agents -> rules -> asks you -> writes changes to out/
 AWS_PROFILE=agent-dev uv run optimizer run --no-synth --no-gate
+AWS_PROFILE=agent-dev uv run optimizer run --agents iam        # only some agents (comma-separated); resume keeps the same set
 AWS_PROFILE=agent-dev uv run optimizer run --no-dry-run    # also opens PRs for APPROVED changes
 AWS_PROFILE=agent-dev uv run optimizer resume --run-id <run_id>
 uv run optimizer pr --run-id <run_id> --proposal <proposal_id>
