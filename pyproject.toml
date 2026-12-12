@@ -34,5 +34,6 @@ dev = [
 
 [tool.pytest.ini_options]
 # ci/ holds stdlib-only scripts that run in GitHub Actions; tests import them directly.
-pythonpath = ["ci"]
+# tests/ is on the path for the shared test doubles (tests/fakes.py).
+pythonpath = ["ci", "tests"]
 testpaths = ["tests"]

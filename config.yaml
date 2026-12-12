@@ -61,7 +61,7 @@ features:
 # Where the IaC synthesizer (M5) may open PRs. The key is the resource's iac_repo
 # tag; `stacks` lists the directories it may edit there. Anything else is refused.
 # The optimizer's own files (infra/, .github/, ci/, ...) are refused in code too,
-# whatever this says (src/optimizer/iac/paths.py).
+# whatever this says (src/optimizer/delivery/synthesis/paths.py).
 github:
   owner: RonnieBoi1996
   base_branch: main
@@ -86,7 +86,7 @@ synthesizer:
 
 # Decision memory (rule R0): don't re-propose what was already decided.
 # The ledger is compiled by `optimizer ledger sync` (automatic after runs) from your
-# gate answers and the agent PRs' outcomes; see src/optimizer/ledger.py.
+# gate answers and the agent PRs' outcomes; see src/optimizer/arbitration/ledger.py.
 ledger:
   enabled: true
   suppress_days: 90          # a suggestion you rejected stays dropped this long...

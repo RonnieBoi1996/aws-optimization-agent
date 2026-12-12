@@ -1,5 +1,7 @@
 import pytest
 
+from optimizer.core.config import load_config
+
 
 @pytest.fixture(autouse=True)
 def _isolated_env(monkeypatch, tmp_path):
@@ -13,3 +15,12 @@ def _isolated_env(monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-1")
     # Cost Explorer / Pricing cache goes to a temp dir, not the repo's .cache/
     monkeypatch.setenv("OPTIMIZER_CACHE_DIR", str(tmp_path / "cache"))
+
+
+@pytest.fixture
+def config(tmp_path):
+    """The real config.yaml, with outputs and run logs in a temp dir."""
+    c = load_config()
+    c.paths.out_dir = str(tmp_path / "out")
+    c.paths.runs_dir = str(tmp_path / "runs")
+    return c

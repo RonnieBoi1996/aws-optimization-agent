@@ -22,7 +22,7 @@ a human.
 | --- | --- |
 | M0 Scaffold (config, logging, LLM wrapper with caching + usage tracking) | done |
 | M1 Bootstrap infra (`infra/`): state bucket, OIDC, 4 roles, boundaries, CloudTrail, alerts | done (applied 2026-11-25) |
-| M2 Terraform PR + apply pipeline (`.github/`, `ci/`, `pipelines/`, `sandbox/`) | done (first CI apply 2026-11-25, PR #2) |
+| M2 Terraform PR + apply pipeline (`.github/`, `ci/`, `ci/infra-live/`, `sandbox/`) | done (first CI apply 2026-11-25, PR #2) |
 | M3 `aws-insights` cost tools + Cost agent, shadow mode | done (2026-11-25, PR #4) |
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
@@ -54,7 +54,7 @@ shell instead:
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | Anthropic API key (Console, project workspace with a spend limit) | Yes |
 | `OPTIMIZER_AWS_ACCOUNT_ID` | 12-digit AWS account ID the optimizer is allowed to analyze | No, but kept out of the repo |
-| `OPTIMIZER_GITHUB_APP_ID`, `OPTIMIZER_GITHUB_APP_INSTALLATION_ID` | GitHub App that opens PRs ([docs/github-app.md](docs/github-app.md)); its private key is a file, `~/.config/aws-optimizer/github-app.pem` | IDs no, key yes |
+| `OPTIMIZER_GITHUB_APP_ID`, `OPTIMIZER_GITHUB_APP_INSTALLATION_ID` | GitHub App that opens PRs ([docs/setup/github-app.md](docs/setup/github-app.md)); its private key is a file, `~/.config/aws-optimizer/github-app.pem` | IDs no, key yes |
 
 The recommended place is a file outside the repo, readable only by you, loaded
 from `~/.zshrc`:
@@ -239,7 +239,7 @@ deliberate M1 boundary test; `--since 2026-11-26T00:00:00Z` leaves them out.
 
 ## Decisions: rules and the human gate (M7)
 
-After validation, every proposal is decided by plain Python ([rules.py](src/optimizer/rules.py)).
+After validation, every proposal is decided by plain Python ([rules.py](src/optimizer/arbitration/rules.py)).
 No model decides. First match wins, and the rule ID is logged with every decision:
 
 | Rule | When | Outcome |
@@ -291,7 +291,7 @@ shows exactly what the rule engine saw and nothing added.
 
 A third agent, in parallel with Cost and IAM. It judges every service that has a
 `sla_p99_ms` in its `constraints.yaml`, finds the cause when P99 is near or over the SLA,
-and proposes a fix with its cost. Its tools (`src/optimizer/insights/latency_tools.py`):
+and proposes a fix with its cost. Its tools (`src/optimizer/agents/latency/tools.py`):
 
 | Tool | Reads |
 | --- | --- |
@@ -383,7 +383,7 @@ out/<run_id>/changes/<proposal_id>/
   result.json          status (ok / gave_up / refused / failed), checks log
 ```
 
-How a change is made (`src/optimizer/iac/`):
+How a change is made (`src/optimizer/delivery/`):
 
 1. **Where:** the resource's `iac_repo` / `iac_stack` tags pick the repo and stack, but only
    stacks allowed in `config.yaml` `github.targets`. In this repo only `sandbox/` is ever
@@ -406,41 +406,45 @@ uv run optimizer pr --run-id <run_id> --proposal <proposal_id>
 No model is involved: it re-applies the edits on a fresh clone of `main`, re-runs every
 check, then makes three GitHub calls (branch, one commit with the `.tf` files and the
 manifest, PR) through the official GitHub MCP server, as the GitHub App
-([docs/github-app.md](docs/github-app.md)). The account ID is masked in everything sent to
+([docs/setup/github-app.md](docs/setup/github-app.md)). The account ID is masked in everything sent to
 GitHub. Only approved proposals have a change to open (by a rule or by you; see M7 above).
 
 ## Layout
 
 ```text
 config.yaml               models, thresholds, guardrails, pricing (edit this, not code)
-src/optimizer/
-  config.py               loads + validates config.yaml (typos fail loudly)
-  llm.py                  Anthropic SDK wrapper: prompt layout, cache breakpoints,
-                          usage tracking, per-run token budget
-  scrub.py                secret redaction + <untrusted_data> quoting
-  logging_setup.py        console logging + runs/<run_id>.jsonl event log
-  smoke.py, cli.py        `uv run optimizer smoke`, `uv run optimizer run`
-  schemas.py              proposal + constraints.yaml schemas (pydantic)
-  context.py              load_context: tags -> service -> constraints + docs
-  validate.py             schema, evidence, protection, existence, IaC tags
-  protection.py           the optimizer's own identity + do_not_touch (rule 4, in code)
-  aws_session.py          refuses to run as anything but optimizer-agent-read
-  graph.py, run.py        LangGraph workflow and the `run` command
-  evals.py                `optimizer eval`: score a run against evals/cases.yaml
-  iac/                    synthesizer (Terraform edit + checks), publisher (`optimizer pr`), GitHub App auth
-  agents/                 tool-use loop (base.py) and the Cost agent (cost.py)
-  insights/               aws-insights MCP server (cost_server.py) + tool logic
-tests/                    pytest, fully offline (fake Anthropic client)
+src/optimizer/            one folder per pipeline stage:
+  cli/                    `optimizer` command: run_cmds (run, resume, pr), eval_cmds, ops_cmds
+  core/                   config.py (loads + validates config.yaml), schemas.py (pydantic),
+                          llm.py (Anthropic wrapper: prompt layout, caching, usage, token budget)
+  pipeline/               graph.py (LangGraph workflow), run.py (run / resume / checkpoint),
+                          context.py (tags -> service -> constraints + docs), output.py
+  agents/                 loop.py (the tool-use loop every agent runs), and one folder per agent:
+    cost/, iam/, latency/   agent.py (prompt + settings), tools.py (AWS queries),
+                            server.py (its own aws-insights MCP server)
+  aws/                    session.py (refuses to run as anything but optimizer-agent-read),
+                          pricing.py, cache.py
+  safety/                 scrub.py (secrets + <untrusted_data>), protection.py (own identity +
+                          do_not_touch, rule R1), validate.py (schema, evidence, existence)
+  arbitration/            conflicts.py, rules.py (R0-R8), gate.py (human gate), ledger.py (decision memory)
+  delivery/               synthesis/ (Terraform edit + checks), github/ (App auth, publisher), render.py
+  evaluation/             live.py (`optimizer eval`, scores against evals/live/cases.yaml), replay.py
+  observability/          logs.py (console + runs/<run_id>.jsonl), tracing.py, monitoring.py, report.py
+  ops/                    audit.py (CloudTrail write audit), seal.py (encrypted CI results), smoke.py
+tests/                    pytest, fully offline; tests/<area>/ mirrors src/optimizer/<area>/,
+                          shared doubles in tests/fakes.py
 runs/, out/               run logs and dry-run outputs (git-ignored)
 context/                  per-service constraints.yaml + docs (see context/README.md)
 infra/                    bootstrap Terraform stack, applied by hand with admin (see infra/README.md)
 sandbox/                  test fixtures for the agents; applied by CI (tagged environment=sandbox)
-evals/                    ground truth for the sandbox fixtures (cases.yaml)
-.github/workflows/        terraform-pr.yml (checks + plan + comment), terraform-apply.yml
-ci/                       stdlib-only pipeline scripts: stack detection, plan summary,
-                          scope guard, PR comment, masking
-pipelines/                copy-ready pipeline for infra-live (generated by pipelines/sync.py)
-scripts/github_setup.sh   repo settings, environment, secrets, rulesets (docs/github-setup.md)
+evals/                    live/cases.yaml (sandbox ground truth), replay/*.yaml (recorded scenarios)
+monitoring/               local Grafana + Postgres + Tempo; dashboards as code in grafana/generate.py
+.github/workflows/        terraform-pr.yml (checks + plan + comment), terraform-apply.yml, optimizer-shadow.yml
+ci/                       stdlib-only pipeline scripts: stack detection, plan summary, scope guard,
+                          PR comment, masking (kept at ci/*.py: PRs run them from a trusted checkout of main)
+ci/infra-live/            copy-ready pipeline for infra-live (generated by ci/infra-live/sync.py)
+docs/                     HANDOFF.md, setup/ (GitHub App, repository settings)
+scripts/github_setup.sh   repo settings, environment, secrets, rulesets (docs/setup/github-setup.md)
 scripts/sandbox_destroy.sh  destroy the sandbox stack (you run it, with admin SSO)
 .tflint.hcl               tflint config shared by all stacks (AWS ruleset)
 ```
@@ -460,7 +464,7 @@ identical between calls, so `llm.py` always builds requests in this order:
 4. in agent loops, a **breakpoint 3** on the newest turn, so earlier turns are read from cache
 
 Never put timestamps, run IDs or dates in a system prompt or tool description:
-that silently turns caching off. `tests/test_llm.py` checks that the prefix stays
+that silently turns caching off. `tests/core/test_llm.py` checks that the prefix stays
 byte-identical. The API allows at most 4 breakpoints, and the minimum cacheable
 prefix is 512 tokens on Haiku 5.5 and Sonnet 5.5.
 

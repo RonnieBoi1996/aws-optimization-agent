@@ -9,7 +9,7 @@ context/
   <service>/docs/*.md           optional: runbooks, post-mortems, ADRs
 ```
 
-`constraints.yaml` fields (validated by `ServiceConstraints` in `src/optimizer/schemas.py`;
+`constraints.yaml` fields (validated by `ServiceConstraints` in `src/optimizer/core/schemas.py`;
 unknown keys are rejected):
 
 | Field | Meaning |

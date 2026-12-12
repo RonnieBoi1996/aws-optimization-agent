@@ -7,6 +7,5 @@
 /infra/      @RonnieBoi1996
 # The pipeline that decides what may be merged and applied.
 /.github/    @RonnieBoi1996
-/ci/         @RonnieBoi1996
-/pipelines/  @RonnieBoi1996
+/ci/         @RonnieBoi1996   # includes ci/infra-live/ (workflow templates)
 /scripts/    @RonnieBoi1996

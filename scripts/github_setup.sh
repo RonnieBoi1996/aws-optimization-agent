@@ -9,7 +9,7 @@
 #   environment  `production` environment: you must approve, main branch only
 #   secrets      repo + environment secrets, read from AWS / infra/ outputs
 #                (needs an admin SSO session; values are never printed)
-#   rulesets     protect main (see docs/github-setup.md for what each rule does)
+#   rulesets     protect main (see docs/setup/github-setup.md for what each rule does)
 #   shadow       (agent repo only) the scheduled shadow run, M9: `optimizer-shadow`
 #                environment (main only, no approval), its secrets (agent role ARN,
 #                ANTHROPIC_API_KEY from your shell) and the RESULTS_PUBLIC_KEY variable

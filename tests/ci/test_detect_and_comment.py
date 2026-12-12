@@ -10,7 +10,7 @@ def test_only_changed_stack_selected():
 
 
 def test_non_terraform_change_selects_nothing():
-    assert stacks_for_changes(["src/optimizer/llm.py", "infra/README.md"], STACKS, "modules",
+    assert stacks_for_changes(["src/optimizer/core/llm.py", "infra/README.md"], STACKS, "modules",
                               DEFAULT_ALL_STACK_TRIGGERS) == []
 
 
