@@ -42,14 +42,38 @@ class IamClients:
 
 
 def _as_list(v: Any) -> list:
+    """Normalize an IAM policy field that may be a single value or a list.
+
+    Args:
+        v: The field value.
+
+    Returns:
+        A list ([] for None).
+    """
     return v if isinstance(v, list) else ([] if v is None else [v])
 
 
 def _iso(t: Any) -> str | None:
+    """Format a timestamp as ISO 8601.
+
+    Args:
+        t: A datetime, another value, or None.
+
+    Returns:
+        The ISO string, the value as a string, or None.
+    """
     return t.isoformat() if hasattr(t, "isoformat") else (str(t) if t else None)
 
 
 def _tags(tag_list: list[dict] | None) -> dict[str, str]:
+    """Keep only the IaC tags (stack, module, address) from an AWS tag list.
+
+    Args:
+        tag_list: AWS-style list of {"Key", "Value"} dicts, or None.
+
+    Returns:
+        A dict of the IaC tags that are present.
+    """
     tags = {t["Key"]: t["Value"] for t in tag_list or []}
     return {k: tags[k] for k in IAC_TAG_KEYS if k in tags}
 
@@ -59,7 +83,14 @@ def _tags(tag_list: list[dict] | None) -> dict[str, str]:
 # --------------------------------------------------------------------------- #
 
 def analyze_policy(doc: dict) -> list[dict]:
-    """Deterministic breadth findings for Allow statements of one policy document."""
+    """Deterministic breadth findings for Allow statements of one policy document.
+
+    Args:
+        doc: A parsed IAM policy document.
+
+    Returns:
+        A list of findings (statement ID, kind, detail).
+    """
     findings = []
     for i, st in enumerate(_as_list(doc.get("Statement"))):
         if not isinstance(st, dict) or st.get("Effect") != "Allow":
@@ -90,12 +121,28 @@ def analyze_policy(doc: dict) -> list[dict]:
 
 
 def _doc_summary(doc: dict) -> dict:
+    """Pair a policy document (truncated if large) with its breadth findings.
+
+    Args:
+        doc: A parsed IAM policy document.
+
+    Returns:
+        A dict with `document` and `breadth_findings`.
+    """
     text = json.dumps(doc, sort_keys=True)
     return {"document": doc if len(text) <= MAX_DOC_CHARS else text[:MAX_DOC_CHARS] + "...[truncated]",
             "breadth_findings": analyze_policy(doc)}
 
 
 def _trust_principals(doc: dict) -> dict[str, list[str]]:
+    """Collect who may assume a role from its trust policy.
+
+    Args:
+        doc: The role's trust policy document.
+
+    Returns:
+        Principal type (AWS, Service, Federated) -> sorted list of principals.
+    """
     out: dict[str, set[str]] = {}
     for st in _as_list(doc.get("Statement")):
         if isinstance(st, dict) and st.get("Effect") == "Allow":
@@ -110,7 +157,14 @@ def _trust_principals(doc: dict) -> dict[str, list[str]]:
 
 def fetch_role_tags(iam: Any) -> dict[str, dict[str, str]]:
     """Role ARN -> ALL its tags. The tagging API (tag:GetResources) doesn't return
-    IAM roles (checked 2026-12-01), so load_context gets IAM tags from IAM."""
+    IAM roles (checked 2026-12-01), so load_context gets IAM tags from IAM.
+
+    Args:
+        iam: IAM client.
+
+    Returns:
+        Role ARN -> dict of all its tags.
+    """
     out = {}
     for page in iam.get_paginator("list_roles").paginate():
         for r in page["Roles"]:
@@ -127,6 +181,15 @@ def fetch_role_tags(iam: Any) -> dict[str, dict[str, str]]:
 # --------------------------------------------------------------------------- #
 
 def list_roles_summary(c: IamClients, now: datetime | None = None) -> dict:
+    """Summarize every in-scope IAM role (up to 100).
+
+    Args:
+        c: IAM clients.
+        now: Current time, injectable for tests.
+
+    Returns:
+        An envelope dict with one summary per role.
+    """
     now = now or _now()
     roles = []
     for page in c.iam.get_paginator("list_roles").paginate():
@@ -163,6 +226,15 @@ def list_roles_summary(c: IamClients, now: datetime | None = None) -> dict:
 
 
 def get_role_permissions(c: IamClients, role_arn: str) -> dict:
+    """Get one role's inline and customer-managed policies with breadth findings.
+
+    Args:
+        c: IAM clients.
+        role_arn: ARN of the role.
+
+    Returns:
+        An envelope dict with the role's policies and findings, or an error.
+    """
     now = _now()
     name = role_arn.rsplit("/", 1)[-1]
     role = c.iam.get_role(RoleName=name)["Role"]
@@ -188,6 +260,16 @@ def get_role_permissions(c: IamClients, role_arn: str) -> dict:
 
 
 def get_policy_validation(c: IamClients, policy_json: str, policy_type: str = "IDENTITY_POLICY") -> dict:
+    """Run Access Analyzer policy validation on a policy document.
+
+    Args:
+        c: IAM clients.
+        policy_json: The policy document as a JSON string.
+        policy_type: Access Analyzer policy type.
+
+    Returns:
+        An envelope dict with the validation findings, or an error.
+    """
     now = _now()
     if len(policy_json) > 20_000:
         return _envelope(now, now, error="policy too long")
@@ -211,6 +293,16 @@ def get_policy_validation(c: IamClients, policy_json: str, policy_type: str = "I
 
 
 def get_unused_permissions(c: IamClients, role_arn: str, enabled: bool) -> dict:
+    """Get Access Analyzer unused-access findings for a role.
+
+    Args:
+        c: IAM clients.
+        role_arn: ARN of the role.
+        enabled: Whether the unused-access analyzer feature is turned on.
+
+    Returns:
+        An envelope dict with the findings, or a note when the feature is off.
+    """
     now = _now()
     if not enabled:
         return _envelope(now, now, enabled=False, findings=[],

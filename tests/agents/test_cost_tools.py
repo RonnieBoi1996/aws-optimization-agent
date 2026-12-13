@@ -20,9 +20,22 @@ ACCOUNT = "123456789012"
 class FakePricing:
     """Pricing API stand-in: returns one product with the given USD price."""
     def __init__(self, usd: str | None):
+        """Fake Pricing client that returns one fixed price.
+
+        Args:
+            usd: Price to return, or None for no products.
+        """
         self.usd, self.calls = usd, 0
 
     def get_products(self, **kw):
+        """Return the fixed price as a PriceList, counting calls.
+
+        Args:
+            **kw: Ignored.
+
+        Returns:
+            A GetProducts-shaped response.
+        """
         self.calls += 1
         if self.usd is None:
             return {"PriceList": []}
@@ -31,6 +44,15 @@ class FakePricing:
 
 
 def make_clients(pricing_client=None, **overrides) -> Clients:
+    """Build cost-tool clients backed by moto, with a fake Pricing client.
+
+    Args:
+        pricing_client: Pricing client to use (default: FakePricing at $0.088).
+        **overrides: Clients fields to replace.
+
+    Returns:
+        The Clients bundle.
+    """
     base = dict(region=REGION, ec2=boto3.client("ec2", region_name=REGION),
                 cloudwatch=boto3.client("cloudwatch", region_name=REGION),
                 s3=boto3.client("s3", region_name=REGION), cost_explorer=None, compute_optimizer=None,
@@ -147,9 +169,18 @@ def test_cost_summary_totals_and_sorts():
 
 class FakeCE:
     def __init__(self):
+        """Fake Cost Explorer client that counts calls."""
         self.calls = 0
 
     def get_cost_and_usage(self, **kw):
+        """Return a fixed $3 EC2 cost, counting calls.
+
+        Args:
+            **kw: Ignored.
+
+        Returns:
+            A GetCostAndUsage-shaped response.
+        """
         self.calls += 1
         return {"ResultsByTime": [{"Groups": [{"Keys": ["EC2"], "Metrics": {"UnblendedCost": {"Amount": "3"}}}]}]}
 

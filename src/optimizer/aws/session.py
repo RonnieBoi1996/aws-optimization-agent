@@ -18,6 +18,16 @@ class WrongIdentity(RuntimeError):
 
 
 def check_identity(arn: str, account: str, expected_account: str) -> None:
+    """Make sure the credentials are the agent's read-only role in the expected account.
+
+    Args:
+        arn: Caller ARN from STS.
+        account: Caller account ID from STS.
+        expected_account: Account ID from the config.
+
+    Raises:
+        WrongIdentity: If the account or role is wrong.
+    """
     if account != expected_account:
         raise WrongIdentity(f"Credentials are for account ...{account[-4:]}, expected "
                             f"...{expected_account[-4:]} (OPTIMIZER_AWS_ACCOUNT_ID).")
@@ -29,7 +39,18 @@ def check_identity(arn: str, account: str, expected_account: str) -> None:
 
 
 def agent_session(region: str, expected_account: str) -> boto3.Session:
-    """A boto3 session verified to be optimizer-agent-read in the right account."""
+    """A boto3 session verified to be optimizer-agent-read in the right account.
+
+    Args:
+        region: AWS region for the session.
+        expected_account: Account ID the credentials must belong to.
+
+    Returns:
+        The verified boto3 session.
+
+    Raises:
+        WrongIdentity: If the credentials are not the agent role in that account.
+    """
     session = boto3.Session(region_name=region)
     ident = session.client("sts").get_caller_identity()
     check_identity(ident["Arn"], ident["Account"], expected_account)

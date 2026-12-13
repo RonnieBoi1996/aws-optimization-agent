@@ -49,12 +49,31 @@ class GuardResult:
     lines: list[str] = field(default_factory=list)
 
     def markdown(self, stack: str) -> str:
+        """Format the result for the PR comment.
+
+        Args:
+            stack: Stack directory.
+
+        Returns:
+            The Markdown section.
+        """
         icon = "✅" if self.ok else "❌"
         head = f"{icon} **Scope guard** (`{stack}`, {self.mode} PR)"
         return "\n".join([head, "", *self.lines]) + "\n"
 
 
 def load_manifest(path: Path) -> dict:
+    """Read and validate one change manifest.
+
+    Args:
+        path: Manifest file.
+
+    Returns:
+        The manifest dict.
+
+    Raises:
+        ManifestError: If it is unreadable or malformed.
+    """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
@@ -76,6 +95,15 @@ def load_manifest(path: Path) -> dict:
 
 
 def allowed_for_stack(manifests: list[dict], stack: str) -> dict[str, set[str]]:
+    """Collect the addresses and actions the manifests allow in one stack.
+
+    Args:
+        manifests: Loaded manifests.
+        stack: Stack directory.
+
+    Returns:
+        Address -> allowed actions.
+    """
     allowed: dict[str, set[str]] = {}
     for m in manifests:
         for c in m["changes"]:
@@ -85,6 +113,15 @@ def allowed_for_stack(manifests: list[dict], stack: str) -> dict[str, set[str]]:
 
 
 def check_agent(summary: dict, allowed: dict[str, set[str]]) -> GuardResult:
+    """Check an agent PR's plan: every change must be declared, with an allowed action.
+
+    Args:
+        summary: Plan summary from plan_summary.py.
+        allowed: Address -> allowed actions.
+
+    Returns:
+        The guard result.
+    """
     violations, ok_lines = [], []
     seen = set()
     for c in summary["changes"]:
@@ -114,6 +151,14 @@ def check_agent(summary: dict, allowed: dict[str, set[str]]) -> GuardResult:
 
 
 def check_human(summary: dict) -> GuardResult:
+    """Summarize a human PR's plan, flagging destructive changes (never fails).
+
+    Args:
+        summary: Plan summary from plan_summary.py.
+
+    Returns:
+        The guard result.
+    """
     counts = summary["counts"]
     lines = [", ".join(f"{counts[a]} to {a}" for a in ("create", "update", "replace", "delete"))]
     risky = [c for c in summary["changes"] if c["action"] in ("replace", "delete")]
@@ -124,6 +169,19 @@ def check_human(summary: dict) -> GuardResult:
 
 
 def run_guard(summary: dict, stack: str, head_ref: str, manifest_paths: list[Path]) -> GuardResult:
+    """Pick and run the right check for the PR.
+
+    Agent branches, and any PR that adds a manifest, get the strict check.
+
+    Args:
+        summary: Plan summary from plan_summary.py.
+        stack: Stack directory.
+        head_ref: The PR's head branch.
+        manifest_paths: Manifests added or changed in the PR.
+
+    Returns:
+        The guard result.
+    """
     is_agent_branch = head_ref.startswith(AGENT_BRANCH_PREFIX)
     if not is_agent_branch and not manifest_paths:
         return check_human(summary)
@@ -140,6 +198,16 @@ def run_guard(summary: dict, stack: str, head_ref: str, manifest_paths: list[Pat
 
 
 def changed_manifests(base: str, head: str, three_dot: bool) -> list[Path]:
+    """List manifests added or modified between two commits.
+
+    Args:
+        base: Base commit.
+        head: Head commit.
+        three_dot: Diff from the merge base instead of a plain range.
+
+    Returns:
+        The manifest paths.
+    """
     rng = f"{base}...{head}" if three_dot else f"{base}..{head}"
     out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=AM", rng],
                          check=True, capture_output=True, text=True).stdout
@@ -148,6 +216,14 @@ def changed_manifests(base: str, head: str, three_dot: bool) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the scope guard for one stack and print (and optionally save) the result.
+
+    Args:
+        argv: Command-line arguments (defaults to sys.argv).
+
+    Returns:
+        Exit code: 0 if the guard passed, 1 otherwise.
+    """
     p = argparse.ArgumentParser(description="Terraform plan scope guard")
     p.add_argument("--summary", required=True, type=Path, help="output of plan_summary.py")
     p.add_argument("--stack", required=True)

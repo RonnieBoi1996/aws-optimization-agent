@@ -36,6 +36,14 @@ def test_committed_scenarios_load_and_use_the_fake_account(path):
 
 
 async def _tool_defs(server):
+    """List a server's tool definitions in comparable form.
+
+    Args:
+        server: MCP server.
+
+    Returns:
+        (name, description, input schema) per tool.
+    """
     async with Client(server) as c:
         return [(t.name, t.description, t.input_schema) for t in (await c.list_tools()).tools]
 
@@ -74,6 +82,15 @@ def test_replay_backend_keys_by_argument_and_computes_validation():
 
 
 def _write(tmp_path, raw):
+    """Write a scenario dict as YAML.
+
+    Args:
+        tmp_path: Directory to write to.
+        raw: Scenario data.
+
+    Returns:
+        The file path.
+    """
     p = tmp_path / "s.yaml"
     p.write_text(yaml.safe_dump(raw))
     return p
@@ -100,6 +117,9 @@ def test_scenario_refuses_to_leak_the_answer_or_miss_a_fixture(tmp_path):
 class RoutingClient:
     """Scripted model for both agents: cost proposes both volumes, IAM proposes nothing."""
     def __init__(self):
+        """Fake Anthropic client that sends each request to the cost or IAM script,
+        depending on which agent's tools it carries.
+        """
         self.scripts = {
             "cost": [msg(block("tool_use", id="c1", name="get_unattached_ebs", input={})),
                      msg(block("tool_use", id="c2", name=SUBMIT_TOOL_NAME,

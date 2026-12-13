@@ -7,7 +7,17 @@ import argparse
 
 def _agent_list(text: str) -> list[str]:
     """`--agents iam,cost` -> ["iam", "cost"]. Unknown names are an error, not silently skipped,
-    so a typo can't turn into "ran fewer agents than you thought"."""
+    so a typo can't turn into "ran fewer agents than you thought".
+
+    Args:
+        text: Comma-separated agent names.
+
+    Returns:
+        The agent names, in order.
+
+    Raises:
+        argparse.ArgumentTypeError: If a name is not a known agent.
+    """
     from typing import get_args
 
     from optimizer.core.schemas import AgentName
@@ -21,6 +31,11 @@ def _agent_list(text: str) -> list[str]:
 
 
 def add_parsers(sub) -> None:
+    """Register the `run`, `resume` and `pr` commands.
+
+    Args:
+        sub: The argparse subparsers object to add to.
+    """
     run = sub.add_parser("run", help="Analyze the account, decide with the rules and you, write changes to out/")
     run.add_argument("--dry-run", dest="dry_run", action="store_true", default=True,
                      help="Write outputs to out/ only (default)")
@@ -42,6 +57,15 @@ def add_parsers(sub) -> None:
 
 
 def handle(args, parser) -> int | None:
+    """Run the `run`, `resume` or `pr` command.
+
+    Args:
+        args: Parsed command-line arguments.
+        parser: The top-level parser, used to report usage errors.
+
+    Returns:
+        The exit code if this module handled the command, otherwise None.
+    """
     if args.command == "run":
         if not args.dry_run and not args.synthesize:
             parser.error("--no-dry-run needs synthesis (it opens PRs for the written changes)")

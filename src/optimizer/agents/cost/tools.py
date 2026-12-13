@@ -50,10 +50,25 @@ class Clients:
 
 
 def _now() -> datetime:
+    """Current UTC time, truncated to whole seconds.
+
+    Returns:
+        A timezone-aware datetime.
+    """
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
 def _envelope(start: datetime, end: datetime, **body) -> dict:
+    """Wrap a tool result with its data window and fetch timestamp.
+
+    Args:
+        start: Start of the data window.
+        end: End of the data window.
+        **body: Tool-specific fields to include.
+
+    Returns:
+        The result dict with `window` and `data_timestamp` added.
+    """
     return {
         "window": {"start": start.isoformat(), "end": end.isoformat(),
                    "days": round((end - start).total_seconds() / 86400, 1)},
@@ -63,11 +78,28 @@ def _envelope(start: datetime, end: datetime, **body) -> dict:
 
 
 def _tags(tag_list: list[dict] | None) -> dict[str, str]:
+    """Keep only the IaC tags (stack, module, address) from an AWS tag list.
+
+    Args:
+        tag_list: AWS-style list of {"Key", "Value"} dicts, or None.
+
+    Returns:
+        A dict of the IaC tags that are present.
+    """
     tags = {t["Key"]: t["Value"] for t in (tag_list or [])}
     return {k: tags[k] for k in IAC_TAG_KEYS if k in tags}
 
 
 def _cap(items: list, key=None) -> tuple[list, int]:
+    """Optionally sort a list, then cut it to MAX_ITEMS.
+
+    Args:
+        items: The items to cap.
+        key: Optional sort key.
+
+    Returns:
+        A tuple of (kept items, number of items dropped).
+    """
     if key:
         items = sorted(items, key=key)
     return items[:MAX_ITEMS], max(len(items) - MAX_ITEMS, 0)
@@ -75,6 +107,21 @@ def _cap(items: list, key=None) -> tuple[list, int]:
 
 def _metric_stats(cloudwatch, namespace: str, metric: str, dims: list[dict], start: datetime,
                   end: datetime, period: int, stat: str) -> list[float]:
+    """Fetch one CloudWatch metric's values over a window.
+
+    Args:
+        cloudwatch: CloudWatch client.
+        namespace: Metric namespace, e.g. AWS/EC2.
+        metric: Metric name.
+        dims: Metric dimensions.
+        start: Window start.
+        end: Window end.
+        period: Datapoint period in seconds.
+        stat: Statistic, e.g. Average or Maximum.
+
+    Returns:
+        The datapoint values as floats.
+    """
     resp = cloudwatch.get_metric_data(
         MetricDataQueries=[{
             "Id": "m",
@@ -91,7 +138,16 @@ def _metric_stats(cloudwatch, namespace: str, metric: str, dims: list[dict], sta
 # --------------------------------------------------------------------------- #
 
 def classify_idle(avg_cpu: float | None, peak_cpu: float | None, net_mb_per_day: float | None) -> bool:
-    """True only when ALL signals are present and low. Missing data is never 'idle'."""
+    """True only when ALL signals are present and low. Missing data is never 'idle'.
+
+    Args:
+        avg_cpu: Average CPU percent, or None.
+        peak_cpu: Peak hourly CPU percent, or None.
+        net_mb_per_day: Network traffic in MB per day, or None.
+
+    Returns:
+        True if the instance counts as idle.
+    """
     if avg_cpu is None or peak_cpu is None or net_mb_per_day is None:
         return False
     return (avg_cpu < IDLE_MAX_AVG_CPU_PCT and peak_cpu < IDLE_MAX_PEAK_CPU_PCT
@@ -99,6 +155,15 @@ def classify_idle(avg_cpu: float | None, peak_cpu: float | None, net_mb_per_day:
 
 
 def get_idle_ec2(c: Clients, days: int = 14) -> dict:
+    """Find running EC2 instances that look idle, with metrics and estimated cost.
+
+    Args:
+        c: AWS clients.
+        days: Look-back window in days (clamped to 1-30).
+
+    Returns:
+        An envelope dict with the idle criteria and the idle instances.
+    """
     days = max(1, min(days, 30))
     end = _now()
     start = end - timedelta(days=days)
@@ -147,6 +212,15 @@ def get_idle_ec2(c: Clients, days: int = 14) -> dict:
 
 
 def _instance_arn(inst: dict, region: str) -> str:
+    """Build an EC2 instance ARN from a describe_instances record.
+
+    Args:
+        inst: Instance dict from describe_instances.
+        region: AWS region.
+
+    Returns:
+        The instance ARN.
+    """
     owner = inst.get("OwnerId") or inst.get("NetworkInterfaces", [{}])[0].get("OwnerId", "")
     return f"arn:aws:ec2:{region}:{owner}:instance/{inst['InstanceId']}"
 
@@ -156,6 +230,15 @@ def _instance_arn(inst: dict, region: str) -> str:
 # --------------------------------------------------------------------------- #
 
 def get_unattached_ebs(c: Clients, account_id: str) -> dict:
+    """List EBS volumes in the 'available' state with size, age and monthly cost.
+
+    Args:
+        c: AWS clients.
+        account_id: AWS account ID.
+
+    Returns:
+        An envelope dict with the unattached volumes.
+    """
     now = _now()
     vols = []
     for page in c.ec2.get_paginator("describe_volumes").paginate(
@@ -189,6 +272,14 @@ def get_unattached_ebs(c: Clients, account_id: str) -> dict:
 # --------------------------------------------------------------------------- #
 
 def summarize_ec2_recommendation(r: dict) -> dict:
+    """Reduce a Compute Optimizer EC2 recommendation to the fields the agent needs.
+
+    Args:
+        r: One instanceRecommendations entry from Compute Optimizer.
+
+    Returns:
+        A compact dict with the finding, top option, savings and peak utilization.
+    """
     options = sorted(r.get("recommendationOptions", []), key=lambda o: o.get("rank", 99))
     top = options[0] if options else {}
     savings = (top.get("savingsOpportunity") or {}).get("estimatedMonthlySavings") or {}
@@ -210,6 +301,14 @@ def summarize_ec2_recommendation(r: dict) -> dict:
 
 
 def get_rightsizing_recommendations(c: Clients) -> dict:
+    """Get EC2 rightsizing recommendations from Compute Optimizer.
+
+    Args:
+        c: AWS clients.
+
+    Returns:
+        An envelope dict with the summarized recommendations, or a status/error note.
+    """
     now = _now()
     try:
         status = c.compute_optimizer.get_enrollment_status().get("status")
@@ -243,11 +342,26 @@ def get_rightsizing_recommendations(c: Clients) -> dict:
 
 def _unqualified(function_arn: str) -> str:
     """arn:aws:lambda:<r>:<acct>:function:<name>[:<version>] -> without the version,
-    the form the tagging API and Terraform use."""
+    the form the tagging API and Terraform use.
+
+    Args:
+        function_arn: Lambda function ARN, possibly with a version.
+
+    Returns:
+        The ARN without the version suffix.
+    """
     return ":".join(function_arn.split(":")[:7])
 
 
 def get_lambda_rightsizing(c: Clients) -> dict:
+    """Get Lambda memory recommendations, with current and projected duration.
+
+    Args:
+        c: AWS clients.
+
+    Returns:
+        An envelope dict with the not-optimized functions and their recommendations.
+    """
     now = _now()
     try:
         recs, token = [], None
@@ -305,6 +419,14 @@ def get_lambda_rightsizing(c: Clients) -> dict:
 
 
 def _r2(v: float | None) -> float | None:
+    """Round a number to one decimal place, keeping None.
+
+    Args:
+        v: The value, or None.
+
+    Returns:
+        The rounded float, or None.
+    """
     return None if v is None else round(float(v), 1)
 
 
@@ -316,6 +438,18 @@ STANDARD_MIN_GB_FOR_CANDIDATE = 1.0
 
 
 def _bucket_facts(c: Clients, bucket: str, start: datetime, end: datetime) -> dict:
+    """Collect the storage-class facts for one S3 bucket.
+
+    Args:
+        c: AWS clients.
+        bucket: Bucket name.
+        start: Metric window start.
+        end: Metric window end.
+
+    Returns:
+        A dict with region, tags, STANDARD size, object count, lifecycle info and
+        whether the bucket is a candidate.
+    """
     loc = c.s3.get_bucket_location(Bucket=bucket).get("LocationConstraint") or "us-east-1"
     try:
         rules = c.s3.get_bucket_lifecycle_configuration(Bucket=bucket).get("Rules", [])
@@ -352,6 +486,15 @@ def _bucket_facts(c: Clients, bucket: str, start: datetime, end: datetime) -> di
 
 
 def get_storage_class_candidates(c: Clients, bucket: str | None = None) -> dict:
+    """Find S3 buckets with a lot of STANDARD data and no storage-class transitions.
+
+    Args:
+        c: AWS clients.
+        bucket: Check only this bucket, or None for up to 50 buckets.
+
+    Returns:
+        An envelope dict with candidates, non-candidates and per-bucket errors.
+    """
     end = _now()
     start = end - timedelta(days=3)  # S3 storage metrics are daily; the newest point is enough
     if bucket:
@@ -378,6 +521,14 @@ def get_storage_class_candidates(c: Clients, bucket: str | None = None) -> dict:
 # --------------------------------------------------------------------------- #
 
 def summarize_cost(results: list[dict]) -> tuple[list[dict], float]:
+    """Total Cost Explorer daily results per service.
+
+    Args:
+        results: ResultsByTime entries grouped by SERVICE.
+
+    Returns:
+        A tuple of (services sorted by cost, descending; total cost in USD).
+    """
     totals: dict[str, float] = {}
     for day in results:
         for g in day.get("Groups", []):
@@ -389,12 +540,26 @@ def summarize_cost(results: list[dict]) -> tuple[list[dict], float]:
 
 
 def get_cost_by_service(c: Clients, days: int = 30) -> dict:
+    """Get spend per AWS service from Cost Explorer, using the local cache.
+
+    Args:
+        c: AWS clients.
+        days: Look-back window in days (clamped to 1-90).
+
+    Returns:
+        An envelope dict with the total, per-service costs and whether the cache served it.
+    """
     days = max(1, min(days, 90))
     end_d = _now().date()  # Cost Explorer's end date is exclusive
     start_d = end_d - timedelta(days=days)
     key = {"start": start_d.isoformat(), "end": end_d.isoformat(), "group": "SERVICE"}
 
     def fetch():
+        """Call Cost Explorer and page through all results.
+
+        Returns:
+            A dict with the raw results and when they were fetched.
+        """
         results, token = [], None
         while True:
             kw = {"NextPageToken": token} if token else {}
@@ -418,9 +583,24 @@ def get_cost_by_service(c: Clients, days: int = 30) -> dict:
 
 
 def stable_json(obj: Any) -> str:
-    """Deterministic JSON (sorted keys) so identical data produces identical text."""
+    """Deterministic JSON (sorted keys) so identical data produces identical text.
+
+    Args:
+        obj: Any JSON-serializable object.
+
+    Returns:
+        The JSON text.
+    """
     return json.dumps(obj, sort_keys=True, default=str, indent=1)
 
 
 def digest(obj: Any) -> str:
+    """Short hash of an object's stable JSON form.
+
+    Args:
+        obj: Any JSON-serializable object.
+
+    Returns:
+        The first 12 hex characters of its SHA-256.
+    """
     return hashlib.sha256(stable_json(obj).encode()).hexdigest()[:12]

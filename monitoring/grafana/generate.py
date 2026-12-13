@@ -23,11 +23,19 @@ class Layout:
     """Places panels left to right in a 24-column grid."""
 
     def __init__(self):
+        """Start an empty dashboard grid."""
         self.x = self.y = self.row_h = 0
         self.panels: list[dict] = []
         self.next_id = 1
 
     def add(self, panel: dict, w: int, h: int) -> None:
+        """Place a panel on the 24-column grid, wrapping to a new line when full.
+
+        Args:
+            panel: The panel dict (id and gridPos are set here).
+            w: Width in grid columns.
+            h: Height in grid rows.
+        """
         if self.x + w > 24:
             self.x, self.y, self.row_h = 0, self.y + self.row_h, 0
         panel.update(id=self.next_id, gridPos={"x": self.x, "y": self.y, "w": w, "h": h})
@@ -36,6 +44,11 @@ class Layout:
         self.panels.append(panel)
 
     def row(self, title: str) -> None:
+        """Start a new titled row.
+
+        Args:
+            title: Row title.
+        """
         self.x, self.y, self.row_h = 0, self.y + self.row_h, 0
         self.add({"type": "row", "title": title, "collapsed": False, "panels": []}, 24, 1)
         self.x, self.y, self.row_h = 0, self.y + 1, 0
@@ -43,6 +56,20 @@ class Layout:
 
 def _panel(kind: str, title: str, sql: str | list[str], fmt: str, unit: str | None = None,
            description: str = "", **extra) -> dict:
+    """Build a panel that queries the Postgres datasource.
+
+    Args:
+        kind: Grafana panel type.
+        title: Panel title.
+        sql: SQL query, or one query per series.
+        fmt: Query format: table or time_series.
+        unit: Grafana unit for values.
+        description: Panel description.
+        **extra: Extra panel keys, e.g. options.
+
+    Returns:
+        The panel dict.
+    """
     sqls = [sql] if isinstance(sql, str) else sql
     p = {"type": kind, "title": title, "description": description, "datasource": PG,
          "targets": [{"refId": chr(65 + i), "datasource": PG, "rawSql": " ".join(q.split()), "format": fmt,
@@ -53,6 +80,18 @@ def _panel(kind: str, title: str, sql: str | list[str], fmt: str, unit: str | No
 
 
 def stat(title, sql, unit=None, description="", thresholds=None):
+    """Build a single-value stat panel.
+
+    Args:
+        title: Panel title.
+        sql: SQL query (or queries).
+        unit: Grafana unit.
+        description: Panel description.
+        thresholds: Color thresholds, if any.
+
+    Returns:
+        The panel dict.
+    """
     p = _panel("stat", title, sql, "table", unit, description,
                options={"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
                         "colorMode": "value", "graphMode": "none", "textMode": "value"})
@@ -63,6 +102,19 @@ def stat(title, sql, unit=None, description="", thresholds=None):
 
 
 def series(title, sql, unit=None, description="", stack=False, bars=False):
+    """Build a time-series panel.
+
+    Args:
+        title: Panel title.
+        sql: SQL query (or queries).
+        unit: Grafana unit.
+        description: Panel description.
+        stack: Stack the series.
+        bars: Draw bars instead of lines.
+
+    Returns:
+        The panel dict.
+    """
     custom = {"drawStyle": "bars" if bars else "line", "pointSize": 6, "showPoints": "always",
               "stacking": {"mode": "normal" if stack else "none"}, "fillOpacity": 40 if bars else 10}
     p = _panel("timeseries", title, sql, "time_series", unit, description)
@@ -71,6 +123,17 @@ def series(title, sql, unit=None, description="", stack=False, bars=False):
 
 
 def table(title, sql, description="", links: dict | None = None):
+    """Build a table panel.
+
+    Args:
+        title: Panel title.
+        sql: SQL query (or queries).
+        description: Panel description.
+        links: Column name -> link URL template.
+
+    Returns:
+        The panel dict.
+    """
     p = _panel("table", title, sql, "table", None, description, options={"showHeader": True})
     for field, url in (links or {}).items():
         p["fieldConfig"]["overrides"].append({"matcher": {"id": "byName", "options": field},
@@ -79,18 +142,44 @@ def table(title, sql, description="", links: dict | None = None):
 
 
 def bar(title, sql, unit=None, description=""):
+    """Build a horizontal bar chart panel.
+
+    Args:
+        title: Panel title.
+        sql: SQL query (or queries).
+        unit: Grafana unit.
+        description: Panel description.
+
+    Returns:
+        The panel dict.
+    """
     return _panel("barchart", title, sql, "table", unit, description,
                   options={"orientation": "horizontal", "showValue": "auto", "xField": None})
 
 
 def dashboard(uid: str, title: str, layout: Layout, description: str) -> dict:
+    """Wrap laid-out panels into a dashboard.
+
+    Args:
+        uid: Dashboard UID (also the file name).
+        title: Dashboard title.
+        layout: The laid-out panels.
+        description: Dashboard description.
+
+    Returns:
+        The dashboard JSON as a dict.
+    """
     return {"uid": uid, "title": title, "description": description, "tags": ["optimizer"], "editable": False,
             "schemaVersion": 39, "time": {"from": "now-30d", "to": "now"}, "refresh": "",
             "timezone": "browser", "panels": layout.panels}
 
 
 def trace_link() -> str:
-    """Grafana Explore on the Tempo datasource for the trace in this table cell."""
+    """Grafana Explore on the Tempo datasource for the trace in this table cell.
+
+    Returns:
+        The link URL template.
+    """
     panes = {"a": {"datasource": "optimizer-tempo", "queries": [
         {"refId": "A", "datasource": {"type": "tempo", "uid": "optimizer-tempo"}, "queryType": "traceql",
          "query": "TRACEID"}], "range": {"from": "now-90d", "to": "now"}}}
@@ -103,6 +192,11 @@ def trace_link() -> str:
 # --------------------------------------------------------------------------- #
 
 def overview() -> dict:
+    """Build the Overview dashboard: savings, model cost and run outcomes.
+
+    Returns:
+        The dashboard dict.
+    """
     L = Layout()
     L.row("Savings vs what the agents cost")
     L.add(stat("Approved savings (estimated)", f"""
@@ -163,6 +257,11 @@ def overview() -> dict:
 # --------------------------------------------------------------------------- #
 
 def agents() -> dict:
+    """Build the Agents dashboard: per-agent turns, tokens, cache and duration.
+
+    Returns:
+        The dashboard dict.
+    """
     L = Layout()
     L.row("Per agent, per run")
     L.add(series("Loops (model turns) per agent", f"""
@@ -217,6 +316,11 @@ def agents() -> dict:
 # --------------------------------------------------------------------------- #
 
 def latency() -> dict:
+    """Build the Latency dashboard: P99 per service and per resource.
+
+    Returns:
+        The dashboard dict.
+    """
     L = Layout()
     L.add(series("P99 per service (measured every run)", [
         """SELECT s.ts AS time, s.service AS metric, s.p99_ms AS value
@@ -254,6 +358,11 @@ def latency() -> dict:
 # --------------------------------------------------------------------------- #
 
 def quality() -> dict:
+    """Build the Quality dashboard: eval precision/recall, validation and CI outcomes.
+
+    Returns:
+        The dashboard dict.
+    """
     L = Layout()
     L.row("Agent quality (evals)")
     L.add(series("Replay eval: precision and recall per scenario", [
@@ -330,6 +439,7 @@ def quality() -> dict:
 
 
 def main() -> None:
+    """Write every dashboard's JSON to the provisioning folder."""
     OUT.mkdir(parents=True, exist_ok=True)
     for d in (overview(), agents(), latency(), quality()):
         (OUT / f"{d['uid']}.json").write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")

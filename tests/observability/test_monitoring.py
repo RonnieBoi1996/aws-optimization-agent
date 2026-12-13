@@ -20,6 +20,11 @@ TRACE = "ab" * 16
 
 
 def events():
+    """A small run log covering every event kind the monitoring tables use.
+
+    Returns:
+        The events.
+    """
     return [
         {"kind": "run_start", "ts": "2026-12-02T06:00:00+00:00", "mode": "dry_run", "host": "ci"},
         {"kind": "service_p99", "ts": "2026-12-02T06:00:01+00:00", "service": "api", "sla_p99_ms": 300, "p99_ms": 140.2},
@@ -110,6 +115,11 @@ def test_graph_records_p99_for_services_with_an_sla(config, tmp_path):
 
 
 def _load_dashboards_module():
+    """Import monitoring/grafana/generate.py (not a package) as a module.
+
+    Returns:
+        The loaded module.
+    """
     spec = importlib.util.spec_from_file_location("dashboards", REPO_ROOT / "monitoring" / "grafana" / "generate.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

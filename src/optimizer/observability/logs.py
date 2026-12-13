@@ -25,10 +25,23 @@ from optimizer.safety.scrub import scrub, scrub_obj
 
 class _ScrubbingFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        """Format a log record, then scrub secrets from it.
+
+        Args:
+            record: The log record.
+
+        Returns:
+            The scrubbed log line.
+        """
         return scrub(super().format(record))
 
 
 def setup_logging(level: str = "INFO") -> None:
+    """Send all logs to stderr through the scrubbing formatter.
+
+    Args:
+        level: Root log level.
+    """
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(_ScrubbingFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
     root = logging.getLogger()
@@ -41,6 +54,11 @@ def setup_logging(level: str = "INFO") -> None:
 
 def new_run_id() -> str:
     # Sortable by time, unique enough for a single-user tool.
+    """Create a new run ID: UTC start time plus a short random suffix.
+
+    Returns:
+        The run ID.
+    """
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
 
 
@@ -51,11 +69,23 @@ class RunLog:
     """Append-only JSON-lines log for one run."""
 
     def __init__(self, runs_dir: Path, run_id: str):
+        """Open the JSONL event log for a run.
+
+        Args:
+            runs_dir: Directory for run logs (created if missing).
+            run_id: Run ID; the file is <run_id>.jsonl.
+        """
         self.run_id = run_id
         runs_dir.mkdir(parents=True, exist_ok=True)
         self.path = runs_dir / f"{run_id}.jsonl"
 
     def event(self, kind: str, **fields: Any) -> None:
+        """Append one scrubbed event to the run log.
+
+        Args:
+            kind: Event kind, e.g. run_start or span.
+            **fields: Event data.
+        """
         record = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "run_id": self.run_id,

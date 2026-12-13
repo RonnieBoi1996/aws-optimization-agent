@@ -40,10 +40,28 @@ class GitHubTools:
     """The only door to GitHub. Anything not on ALLOWED_TOOLS (merge, review, delete...) is refused."""
 
     def __init__(self, client: Any):
+        """Wrap a GitHub MCP client session.
+
+        Args:
+            client: Connected MCP client session.
+        """
         self.client = client
         self.calls: list[str] = []
 
     async def call(self, name: str, args: dict) -> str:
+        """Call an allowed GitHub MCP tool and record the call.
+
+        Args:
+            name: Tool name; must be in ALLOWED_TOOLS.
+            args: Tool arguments.
+
+        Returns:
+            The tool's text output.
+
+        Raises:
+            PermissionError: If the tool isn't allowed (e.g. merge).
+            RuntimeError: If the tool returns an error.
+        """
         if name not in ALLOWED_TOOLS:
             raise PermissionError(f"GitHub tool {name!r} is not allowed (rule 3: no merge rights)")
         self.calls.append(name)
@@ -55,6 +73,15 @@ class GitHubTools:
 
 
 def github_mcp_params(config: Config, token: str) -> StdioServerParameters:
+    """Build the command that starts the GitHub MCP server in Docker.
+
+    Args:
+        config: Loaded optimizer config.
+        token: Installation token, passed via the environment.
+
+    Returns:
+        Stdio server parameters with only the allowed tools enabled.
+    """
     env = {k: os.environ[k] for k in ("PATH", "HOME", "DOCKER_HOST", "XDG_RUNTIME_DIR") if k in os.environ}
     env["GITHUB_PERSONAL_ACCESS_TOKEN"] = token  # `-e NAME` below passes it by name, not on the command line
     return StdioServerParameters(command="docker", args=[
@@ -63,6 +90,14 @@ def github_mcp_params(config: Config, token: str) -> StdioServerParameters:
 
 
 def _pr_url(text: str) -> str:
+    """Extract the PR URL from create_pull_request output.
+
+    Args:
+        text: The tool's text output (JSON, or plain text).
+
+    Returns:
+        The PR URL, or a trimmed copy of the output.
+    """
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
@@ -71,6 +106,19 @@ def _pr_url(text: str) -> str:
 
 
 def load_change(out_dir: Path, run_id: str, proposal_id: str) -> tuple[dict, dict]:
+    """Load a synthesized change and its proposal from a run's output folder.
+
+    Args:
+        out_dir: The out/ directory.
+        run_id: Run ID.
+        proposal_id: Proposal ID.
+
+    Returns:
+        A tuple of (synthesis result dict, proposal dict).
+
+    Raises:
+        RuntimeError: If the change is missing, failed, or the proposal isn't found.
+    """
     folder = out_dir / run_id / "changes" / proposal_id
     if not (folder / "result.json").exists():
         raise RuntimeError(f"no synthesized change at {folder}; run `optimizer run` first")
@@ -88,6 +136,23 @@ async def publish(config: Config, run_id: str, proposal_id: str, *, server: Any 
                   token_fn: Callable[[str], str] = installation_token,
                   clone_fn: Callable[..., str] = workspace.clone,
                   plugin_cache: Path | None = None) -> dict:
+    """Open a PR for one synthesized change, after re-checking it against the base branch.
+
+    Args:
+        config: Loaded optimizer config.
+        run_id: Run ID.
+        proposal_id: Proposal to publish.
+        server: MCP server parameters to use instead of the Docker GitHub server.
+        token_fn: Returns an installation token for a repo.
+        clone_fn: Clones the target repo.
+        plugin_cache: Terraform plugin cache directory for the re-check.
+
+    Returns:
+        PR info: status (opened or exists), url, branch, base_sha and the tool calls made.
+
+    Raises:
+        RuntimeError: If the change no longer passes its checks on the base branch.
+    """
     out_dir = config.resolve(config.paths.out_dir)
     result, proposal = load_change(out_dir, run_id, proposal_id)
     owner, base = config.github.owner, config.github.base_branch

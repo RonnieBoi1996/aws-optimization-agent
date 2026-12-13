@@ -9,10 +9,27 @@ from optimizer.safety.scrub import scrub
 
 
 def _money(v: float) -> str:
+    """Format a monthly cost delta compactly.
+
+    Args:
+        v: Monthly cost change in USD.
+
+    Returns:
+        Text such as "-$3.20/mo".
+    """
     return f"-${abs(v):,.2f}/mo" if v < 0 else f"+${v:,.2f}/mo"
 
 
 def _proposal_md(p: dict, heading: str) -> list[str]:
+    """Format one proposal as a Markdown section.
+
+    Args:
+        p: The proposal dict.
+        heading: Section heading prefix.
+
+    Returns:
+        The Markdown lines.
+    """
     impact = p["estimated_impact"]
     lines = [
         f"### {heading}: {p['change_summary']}",
@@ -34,6 +51,17 @@ def _proposal_md(p: dict, heading: str) -> list[str]:
 
 
 def _decisions_md(proposals: list[dict], decisions: list[dict], human: list[dict], status: dict[str, str]) -> list[str]:
+    """Format the decisions table (rule outcome, human answer, result).
+
+    Args:
+        proposals: The proposals.
+        decisions: Rule decisions.
+        human: Human answers.
+        status: Proposal ID -> final status.
+
+    Returns:
+        The Markdown lines.
+    """
     by_id = {d["proposal_id"]: d for d in decisions}
     answered = {pid: h for h in human for pid in h["proposal_ids"]}
     lines = ["## Decisions (rule engine, then you)", "",
@@ -55,6 +83,24 @@ def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], re
                    agent_stop: str, usage_table: str, skipped: list[dict] | None = None,
                    changes: list[dict] | None = None, decisions: list[dict] | None = None,
                    human: list[dict] | None = None, status: dict[str, str] | None = None) -> str:
+    """Render the run's summary.md.
+
+    Args:
+        run_id: Run ID.
+        proposals: Valid proposals.
+        unmanaged: Findings on resources not managed by Terraform.
+        rejected: Proposals the validator rejected.
+        agent_stop: Why the agents stopped.
+        usage_table: Token usage table.
+        skipped: Resources the agents deliberately skipped.
+        changes: Synthesis results.
+        decisions: Rule decisions.
+        human: Human answers.
+        status: Proposal ID -> final status.
+
+    Returns:
+        The Markdown summary.
+    """
     skipped, changes = skipped or [], changes or []
     total = sum(p["estimated_impact"]["monthly_cost_delta_usd"] for p in proposals)
     lines = [
@@ -104,6 +150,25 @@ def write_outputs(out_dir: Path, run_id: str, proposals: list[dict], unmanaged: 
                   skipped: list[dict] | None = None, changes: list[dict] | None = None,
                   decisions: list[dict] | None = None, human: list[dict] | None = None,
                   status: dict[str, str] | None = None) -> Path:
+    """Write the run's JSON files and summary.md to out/<run_id>/, scrubbed.
+
+    Args:
+        out_dir: The out/ directory.
+        run_id: Run ID.
+        proposals: Valid proposals.
+        unmanaged: Findings on resources not managed by Terraform.
+        rejected: Proposals the validator rejected.
+        agent_stop: Why the agents stopped.
+        usage_table: Token usage table.
+        skipped: Resources the agents deliberately skipped.
+        changes: Synthesis results.
+        decisions: Rule decisions.
+        human: Human answers.
+        status: Proposal ID -> final status.
+
+    Returns:
+        The run's output folder.
+    """
     folder = out_dir / run_id
     folder.mkdir(parents=True, exist_ok=True)
     for name, data in (("proposals", proposals), ("unmanaged", unmanaged), ("rejected", rejected),

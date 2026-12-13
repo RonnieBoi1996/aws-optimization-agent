@@ -20,12 +20,30 @@ from optimizer.core.config import REPO_ROOT
 
 def cache_dir() -> Path:
     # Read on every call so tests can point it at a temp dir (OPTIMIZER_CACHE_DIR).
+    """Directory for the local API cache (OPTIMIZER_CACHE_DIR or .cache/).
+
+    Returns:
+        The cache directory path.
+    """
     return Path(os.environ.get("OPTIMIZER_CACHE_DIR") or REPO_ROOT / ".cache")
 
 
 def cached(namespace: str, key: dict, ttl_seconds: int, fetch: Callable[[], Any],
            now: Callable[[], float] = time.time) -> tuple[Any, bool]:
-    """Return (value, was_cached). `key` must be JSON-serializable."""
+    """Return (value, was_cached). `key` must be JSON-serializable.
+
+    Reads a fresh entry from disk, or calls `fetch` and stores the result.
+
+    Args:
+        namespace: Cache sub-folder, e.g. "pricing".
+        key: Identifies the request; hashed into the file name.
+        ttl_seconds: How long an entry stays fresh.
+        fetch: Called on a miss to get the value.
+        now: Clock function, replaceable in tests.
+
+    Returns:
+        A tuple of (value, whether it came from the cache).
+    """
     digest = hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:32]
     path = cache_dir() / namespace / f"{digest}.json"
     if path.exists():

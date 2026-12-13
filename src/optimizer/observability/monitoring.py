@@ -105,6 +105,17 @@ RUN_TABLES = ("llm_calls", "tool_calls", "agent_runs", "proposals", "decisions",
 # --------------------------------------------------------------------------- #
 
 def run_rows(run_id: str, events: list[dict], config: Config, eval_json: dict | None = None) -> dict[str, list[tuple]]:
+    """Turn one run's events (and eval result) into rows for the monitoring tables.
+
+    Args:
+        run_id: Run ID.
+        events: The run's log events.
+        config: Loaded optimizer config.
+        eval_json: The run's eval.json, if it was scored.
+
+    Returns:
+        Table name -> rows to insert.
+    """
     from optimizer.observability.report import Run, _status
 
     run = Run(run_id, events)
@@ -167,6 +178,14 @@ def run_rows(run_id: str, events: list[dict], config: Config, eval_json: dict | 
 
 
 def _ns_iso(ns: int | None) -> str | None:
+    """Convert nanoseconds since the epoch to an ISO timestamp.
+
+    Args:
+        ns: Nanoseconds, or None.
+
+    Returns:
+        The UTC ISO timestamp, or None.
+    """
     return None if ns is None else datetime.fromtimestamp(ns / 1e9, timezone.utc).isoformat()
 
 
@@ -175,11 +194,29 @@ def _ns_iso(ns: int | None) -> str | None:
 # --------------------------------------------------------------------------- #
 
 def otlp_request(run_id: str, spans: list[dict]) -> bytes:
+    """Encode a run's logged spans as an OTLP trace export request.
+
+    Args:
+        run_id: Run ID, added as a resource attribute.
+        spans: Span events from the run log.
+
+    Returns:
+        The serialized protobuf request.
+    """
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
     from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
     from opentelemetry.proto.trace.v1.trace_pb2 import Span, Status
 
     def kv(k: str, v: Any) -> KeyValue:
+        """Build an OTLP attribute of the right value type.
+
+        Args:
+            k: Attribute key.
+            v: Attribute value (bool, int, float or anything else as a string).
+
+        Returns:
+            The KeyValue.
+        """
         if isinstance(v, bool):
             return KeyValue(key=k, value=AnyValue(bool_value=v))
         if isinstance(v, int):
@@ -207,6 +244,16 @@ def otlp_request(run_id: str, spans: list[dict]) -> bytes:
 
 
 def export_traces(run_id: str, events: list[dict], url: str = OTLP_URL) -> int:
+    """Send a run's spans to the local Tempo over OTLP/HTTP.
+
+    Args:
+        run_id: Run ID.
+        events: The run's log events.
+        url: OTLP traces endpoint.
+
+    Returns:
+        The number of spans sent.
+    """
     spans = [e for e in events if e.get("kind") == "span" and e.get("start_ns") and e.get("end_ns")]
     if not spans:
         return 0
@@ -222,6 +269,14 @@ def export_traces(run_id: str, events: list[dict], url: str = OTLP_URL) -> int:
 # --------------------------------------------------------------------------- #
 
 def read_env(path: Path = ENV_FILE) -> dict[str, str]:
+    """Read the monitoring stack's generated .env file.
+
+    Args:
+        path: The .env file.
+
+    Returns:
+        Variable name -> value ({} if the file doesn't exist).
+    """
     if not path.exists():
         return {}
     pairs = (line.split("=", 1) for line in path.read_text().splitlines() if "=" in line and not line.startswith("#"))
@@ -230,6 +285,14 @@ def read_env(path: Path = ENV_FILE) -> dict[str, str]:
 
 @contextmanager
 def connect() -> Iterator[Any]:
+    """Open a connection to the monitoring Postgres.
+
+    Yields:
+        The psycopg connection.
+
+    Raises:
+        RuntimeError: If monitoring isn't set up.
+    """
     import psycopg
     pw = read_env().get("OPTIMIZER_PG_PASSWORD")
     if not pw:
@@ -239,12 +302,29 @@ def connect() -> Iterator[Any]:
 
 
 def _insert(cur, table: str, rows: list[tuple]) -> None:
+    """Insert rows into a table, if there are any.
+
+    Args:
+        cur: Database cursor.
+        table: Table name (always one of ours).
+        rows: Rows to insert.
+    """
     if rows:
         marks = ", ".join(["%s"] * len(rows[0]))
         cur.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)  # table names are ours, not input
 
 
 def ingest(config: Config, github: bool = False, traces: bool = True) -> dict[str, int]:
+    """Load all new runs (and optionally GitHub PR data and traces) into the monitoring DB.
+
+    Args:
+        config: Loaded optimizer config.
+        github: Also load the agent's PRs and CI results from GitHub.
+        traces: Also export spans to Tempo.
+
+    Returns:
+        Table name -> number of rows inserted.
+    """
     runs_dir, out_dir = config.resolve(config.paths.runs_dir), config.resolve(config.paths.out_dir)
     counts = defaultdict(int)
     with connect() as conn, conn.cursor() as cur:
@@ -289,6 +369,13 @@ def ingest(config: Config, github: bool = False, traces: bool = True) -> dict[st
 
 
 def record_write_audit(days: int, succeeded: int, denied: int) -> None:
+    """Store the result of a CloudTrail write audit.
+
+    Args:
+        days: Days the audit covered.
+        succeeded: Write calls that succeeded (must be 0).
+        denied: Write calls that were denied.
+    """
     with connect() as conn, conn.cursor() as cur:
         cur.execute(SCHEMA)
         cur.execute("INSERT INTO write_audits VALUES (now(), %s, %s, %s)", (days, succeeded, denied))
@@ -297,7 +384,15 @@ def record_write_audit(days: int, succeeded: int, denied: int) -> None:
 
 def github_prs(config: Config, gh=None) -> tuple[list[tuple], list[tuple]]:
     """Every PR from an optimizer/ branch: state, merge time, whether the apply run
-    for its merge commit succeeded, and its CI step results. Read-only, through `gh`."""
+    for its merge commit succeeded, and its CI step results. Read-only, through `gh`.
+
+    Args:
+        config: Loaded optimizer config.
+        gh: Function that calls a GitHub API path and returns JSON (defaults to `gh api`).
+
+    Returns:
+        A tuple of (PR rows, CI check rows).
+    """
     gh = gh or (lambda path: json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True,
                                                          text=True).stdout))
     prs, checks = [], []
@@ -323,7 +418,11 @@ def github_prs(config: Config, gh=None) -> tuple[list[tuple], list[tuple]]:
 
 
 def auto_ingest(config: Config) -> None:
-    """After a run: refresh the dashboards if monitoring is set up and running. Never fails."""
+    """After a run: refresh the dashboards if monitoring is set up and running. Never fails.
+
+    Args:
+        config: Loaded optimizer config.
+    """
     if not ENV_FILE.exists():
         return
     try:
@@ -338,6 +437,7 @@ def auto_ingest(config: Config) -> None:
 # --------------------------------------------------------------------------- #
 
 def _ensure_env() -> None:
+    """Create the monitoring .env file with random passwords, if missing."""
     if ENV_FILE.exists():
         return
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -349,10 +449,27 @@ def _ensure_env() -> None:
 
 
 def compose(*args: str) -> int:
+    """Run docker compose for the monitoring stack.
+
+    Args:
+        *args: docker compose arguments.
+
+    Returns:
+        The exit code.
+    """
     return subprocess.run(["docker", "compose", "-f", str(COMPOSE), "--env-file", str(ENV_FILE), *args]).returncode
 
 
 def run_monitoring(action: str, config: Config) -> int:
+    """Handle `optimizer monitoring up|down|status`.
+
+    Args:
+        action: up, down or status.
+        config: Loaded optimizer config.
+
+    Returns:
+        The exit code.
+    """
     if action == "up":
         _ensure_env()
         if rc := compose("up", "-d", "--wait"):

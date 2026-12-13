@@ -67,6 +67,11 @@ class Decision:
     history: str = ""                                   # decided before, but back (R0 didn't drop it)
 
     def as_dict(self) -> dict:
+        """Convert the decision to a plain dict.
+
+        Returns:
+            The decision's fields as a dict.
+        """
         return asdict(self)
 
 
@@ -81,6 +86,11 @@ class Escalation:
     recommendation_reason: str
 
     def as_dict(self) -> dict:
+        """Convert the escalation to a plain dict.
+
+        Returns:
+            The escalation's fields as a dict.
+        """
         return asdict(self)
 
 
@@ -96,9 +106,25 @@ class RuleContext:
     now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def constraints_for(self, p: Proposal) -> ServiceConstraints:
+        """Get the constraints for a proposal's service, falling back to `_default`.
+
+        Args:
+            p: The proposal.
+
+        Returns:
+            The service's constraints.
+        """
         return self.constraints.get(p.service) or self.constraints["_default"]
 
     def thresholds_for(self, p: Proposal) -> Thresholds:
+        """Get the thresholds for a proposal: defaults with the service's overrides applied.
+
+        Args:
+            p: The proposal.
+
+        Returns:
+            The effective thresholds.
+        """
         over = self.constraints_for(p).thresholds
         if over is None:
             return self.defaults
@@ -110,11 +136,28 @@ class RuleContext:
 # --------------------------------------------------------------------------- #
 
 def r1_protected(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
+    """R1: drop proposals that touch a protected resource.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        (outcome, reason) if the rule fires, otherwise None.
+    """
     reason = protection_reason(p.resource_arn, rc.constraints_for(p).do_not_touch, rc.tag_map.get(p.resource_arn))
     return ("drop", f"protected: {reason}") if reason else None
 
 
 def r2_sensitive(p: Proposal) -> tuple[Outcome, str] | None:
+    """R2: escalate proposals that touch IAM or can't be reversed.
+
+    Args:
+        p: The proposal.
+
+    Returns:
+        (outcome, reason) if the rule fires, otherwise None.
+    """
     why = []
     if ":iam::" in p.resource_arn or p.agent == "iam" or p.estimated_impact.permissions_removed:
         why.append("touches IAM")
@@ -124,6 +167,15 @@ def r2_sensitive(p: Proposal) -> tuple[Outcome, str] | None:
 
 
 def r4_availability(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
+    """R4: drop changes that would cross the SLA or affect availability of a critical service.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        (outcome, reason) if the rule fires, otherwise None.
+    """
     c = rc.constraints_for(p)
     delta, cur = p.estimated_impact.p99_delta_ms, p.current_p99_ms
     # Only a change that *crosses* the SLA. Already over it: R6 escalates instead.
@@ -142,7 +194,15 @@ def r4_availability(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
 
 
 def _needles(p: Proposal, rc: RuleContext) -> list[str]:
-    """Names a doc could use for this resource: its ID, its Name tag."""
+    """Names a doc could use for this resource: its ID, its Name tag.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        The distinct names, at least 3 characters long.
+    """
     rid = re.split(r"[:/]", p.resource_arn)[-1]
     names = [rid, rc.tag_map.get(p.resource_arn, {}).get("Name", "")]
     return [n for n in dict.fromkeys(names) if len(n) >= 3]
@@ -150,7 +210,15 @@ def _needles(p: Proposal, rc: RuleContext) -> list[str]:
 
 def doc_mentions(p: Proposal, rc: RuleContext) -> list[str]:
     """Every doc line naming the resource, as "path:line". Whole-name matches only:
-    "sandbox-data-1" must not match "sandbox-data-10"."""
+    "sandbox-data-1" must not match "sandbox-data-10".
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        The matching "path:line" references.
+    """
     refs = []
     for needle in _needles(p, rc):
         pattern = re.compile(rf"(?<![\w-]){re.escape(needle)}(?![\w-])")
@@ -162,6 +230,15 @@ def doc_mentions(p: Proposal, rc: RuleContext) -> list[str]:
 
 
 def r5_documented(p: Proposal, rc: RuleContext) -> tuple[Outcome, str, list[str]] | None:
+    """R5: escalate when the service docs mention the resource.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        (outcome, reason, doc references) if the rule fires, otherwise None.
+    """
     refs = doc_mentions(p, rc)
     if not refs:
         return None
@@ -169,6 +246,15 @@ def r5_documented(p: Proposal, rc: RuleContext) -> tuple[Outcome, str, list[str]
 
 
 def r6_cost_vs_latency(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
+    """R6: approve savings with acceptable latency impact, escalate the rest.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        (outcome, reason) if the rule fires, otherwise None.
+    """
     if p.category != "cost" or p.estimated_impact.monthly_cost_delta_usd >= 0:
         return None
     delta = p.estimated_impact.p99_delta_ms
@@ -193,6 +279,15 @@ def r6_cost_vs_latency(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | No
 
 
 def r7_latency_fix(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
+    """R7: approve latency fixes whose added cost is within the limit, escalate the rest.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        (outcome, reason) if the rule fires, otherwise None.
+    """
     if p.category != "latency" or p.estimated_impact.monthly_cost_delta_usd <= 0:
         return None
     cost, limit = p.estimated_impact.monthly_cost_delta_usd, rc.thresholds_for(p).max_latency_fix_monthly_cost_usd
@@ -206,6 +301,15 @@ def r7_latency_fix(p: Proposal, rc: RuleContext) -> tuple[Outcome, str] | None:
 # --------------------------------------------------------------------------- #
 
 def recommend(p: Proposal, rc: RuleContext) -> tuple[Recommendation, str]:
+    """Decide what to recommend to the human if this proposal is escalated.
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        A tuple of (approve or reject, reason).
+    """
     c = rc.constraints_for(p)
     if p.weakens_security:
         return "reject", "it weakens security, and security comes first"
@@ -219,6 +323,16 @@ def recommend(p: Proposal, rc: RuleContext) -> tuple[Recommendation, str]:
 
 
 def recommend_pair(a: Proposal, b: Proposal, rc: RuleContext) -> tuple[Recommendation, str]:
+    """Recommend which of two conflicting proposals to keep.
+
+    Args:
+        a: Proposal A.
+        b: Proposal B.
+        rc: Rule context.
+
+    Returns:
+        A tuple of (a, b or neither, reason).
+    """
     ra, rb = recommend(a, rc)[0], recommend(b, rc)[0]
     if ra == "reject" and rb == "reject":
         return "neither", "both weaken security or put availability at risk"
@@ -226,6 +340,14 @@ def recommend_pair(a: Proposal, b: Proposal, rc: RuleContext) -> tuple[Recommend
         return ("a", "B " + recommend(b, rc)[1]) if ra == "approve" else ("b", "A " + recommend(a, rc)[1])
 
     def rank(x: Proposal):
+        """Sort key: category priority first, then the bigger saving.
+
+        Args:
+            x: The proposal.
+
+        Returns:
+            A tuple used to order proposals.
+        """
         return (CATEGORY_PRIORITY[x.category], x.estimated_impact.monthly_cost_delta_usd)
     first = min((a, b), key=rank)
     why = (f"{first.category} comes before {(b if first is a else a).category}"
@@ -238,12 +360,31 @@ def recommend_pair(a: Proposal, b: Proposal, rc: RuleContext) -> tuple[Recommend
 # --------------------------------------------------------------------------- #
 
 def evaluate(p: Proposal, rc: RuleContext) -> Decision:
-    """R1, R2, R4-R8 for one proposal (R3 needs a pair; see decide_all)."""
+    """R1, R2, R4-R8 for one proposal (R3 needs a pair; see decide_all).
+
+    Args:
+        p: The proposal.
+        rc: Rule context (constraints, thresholds, tags, docs, ledger).
+
+    Returns:
+        The decision for the proposal.
+    """
     rec, rec_why = recommend(p, rc)
 
     drop_why, history = ledger.match(p, rc.ledger, rc.ledger_cfg, rc.now) if rc.ledger else (None, "")
 
     def d(rule: str, outcome: Outcome, reason: str, refs: list[str] | None = None) -> Decision:
+        """Build a Decision for this proposal.
+
+        Args:
+            rule: The rule that decided (e.g. R1).
+            outcome: approve, drop or escalate.
+            reason: Why.
+            refs: Doc references, for R5.
+
+        Returns:
+            The Decision.
+        """
         return Decision(p.id, rule, outcome, reason, rec, rec_why, doc_refs=refs or [], history=history)
 
     if drop_why:
@@ -265,6 +406,16 @@ def evaluate(p: Proposal, rc: RuleContext) -> Decision:
 
 def decide_all(proposals: list[Proposal], conflicts: list[Conflict], rc: RuleContext
                ) -> tuple[list[Decision], list[Escalation]]:
+    """Run the rules over every proposal and resolve conflicts.
+
+    Args:
+        proposals: All proposals from this run.
+        conflicts: Pairwise conflicts between them.
+        rc: Rule context.
+
+    Returns:
+        A tuple of (one decision per proposal, in order; the escalations for the human).
+    """
     by_id = {p.id: p for p in proposals}
     decisions: dict[str, Decision] = {}
     escalations: list[Escalation] = []

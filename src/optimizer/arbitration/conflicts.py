@@ -22,6 +22,17 @@ class Conflict:
 
 
 def detect_conflicts(proposals: list[Proposal]) -> list[Conflict]:
+    """Find pairs of proposals that clash.
+
+    Two proposals conflict when they change the same resource, or when they are in
+    the same service and one adds latency while the other removes it.
+
+    Args:
+        proposals: All proposals from this run.
+
+    Returns:
+        One Conflict per clashing pair.
+    """
     out: list[Conflict] = []
     for i, p in enumerate(proposals):
         for q in proposals[i + 1:]:
@@ -35,17 +46,48 @@ def detect_conflicts(proposals: list[Proposal]) -> list[Conflict]:
 
 
 def _opposing(p: Proposal, q: Proposal) -> bool:
-    """A saving that adds latency vs a latency fix, in the same service."""
+    """A saving that adds latency vs a latency fix, in the same service.
+
+    Args:
+        p: First proposal.
+        q: Second proposal.
+
+    Returns:
+        True if one makes P99 slower and the other makes it faster.
+    """
     def slower(x: Proposal) -> bool:
+        """Whether a proposal increases P99 latency.
+
+        Args:
+            x: The proposal.
+
+        Returns:
+            True if its P99 delta is positive.
+        """
         return (x.estimated_impact.p99_delta_ms or 0) > 0
 
     def faster(x: Proposal) -> bool:
+        """Whether a proposal decreases P99 latency.
+
+        Args:
+            x: The proposal.
+
+        Returns:
+            True if its P99 delta is negative.
+        """
         return (x.estimated_impact.p99_delta_ms or 0) < 0
     return (slower(p) and faster(q)) or (faster(p) and slower(q))
 
 
 def conflict_groups(conflicts: list[Conflict]) -> list[set[str]]:
-    """Connected components: A-B and B-C make one group {A, B, C}."""
+    """Connected components: A-B and B-C make one group {A, B, C}.
+
+    Args:
+        conflicts: Pairwise conflicts.
+
+    Returns:
+        A list of sets of proposal IDs, one per group.
+    """
     groups: list[set[str]] = []
     for c in conflicts:
         hit = [g for g in groups if c.a in g or c.b in g]

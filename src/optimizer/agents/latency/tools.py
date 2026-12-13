@@ -46,6 +46,22 @@ class LatencyClients:
 
 def _stats(c: LatencyClients, namespace: str, metric: str, dims: dict[str, str], start: datetime, end: datetime,
            period: int, statistics: tuple[str, ...] = (), percentiles: tuple[str, ...] = ()) -> list[dict]:
+    """Fetch CloudWatch statistics for one metric.
+
+    Args:
+        c: Latency clients.
+        namespace: Metric namespace.
+        metric: Metric name.
+        dims: Dimension name -> value.
+        start: Window start.
+        end: Window end.
+        period: Datapoint period in seconds.
+        statistics: Standard statistics to request, e.g. ("Sum",).
+        percentiles: Extended statistics to request, e.g. ("p99",).
+
+    Returns:
+        The datapoints sorted by timestamp.
+    """
     kw: dict[str, Any] = {}
     if statistics:
         kw["Statistics"] = list(statistics)
@@ -58,7 +74,15 @@ def _stats(c: LatencyClients, namespace: str, metric: str, dims: dict[str, str],
 
 
 def _one(points: list[dict], key: str) -> float | None:
-    """A single window-wide value (period = the whole window gives one datapoint)."""
+    """A single window-wide value (period = the whole window gives one datapoint).
+
+    Args:
+        points: CloudWatch datapoints.
+        key: Statistic name, e.g. Sum or p99.
+
+    Returns:
+        The first non-null value, or None.
+    """
     for p in points:
         v = p.get("ExtendedStatistics", {}).get(key, p.get(key))
         if v is not None:
@@ -67,10 +91,27 @@ def _one(points: list[dict], key: str) -> float | None:
 
 
 def _r(v: float | None, n: int = 1) -> float | None:
+    """Round a number, keeping None.
+
+    Args:
+        v: The value, or None.
+        n: Decimal places.
+
+    Returns:
+        The rounded value, or None.
+    """
     return None if v is None else round(v, n)
 
 
 def _window(days: int) -> tuple[datetime, datetime, int]:
+    """Build a look-back window ending now.
+
+    Args:
+        days: Requested days (clamped to 1-14).
+
+    Returns:
+        A tuple of (start, end, clamped days).
+    """
     days = max(1, min(days, 14))
     end = _now()
     return end - timedelta(days=days), end, days
@@ -82,11 +123,29 @@ def _window(days: int) -> tuple[datetime, datetime, int]:
 
 def _alb_dimension(arn: str) -> str | None:
     # arn:aws:elasticloadbalancing:<region>:<acct>:loadbalancer/app/<name>/<id> -> app/<name>/<id>
+    """Turn an ALB ARN into its CloudWatch LoadBalancer dimension.
+
+    Args:
+        arn: The load balancer ARN.
+
+    Returns:
+        The `app/<name>/<id>` dimension, or None if the ARN is not an ALB.
+    """
     m = re.search(r":loadbalancer/(app/[^/]+/[^/]+)$", arn)
     return m.group(1) if m else None
 
 
 def get_p99_by_service(c: LatencyClients, service: str, days: int = 7) -> dict:
+    """Get P99 latency for every Lambda and ALB tagged with a service.
+
+    Args:
+        c: Latency clients.
+        service: Value of the `service` tag.
+        days: Look-back window in days.
+
+    Returns:
+        An envelope dict with per-resource window and daily P99s.
+    """
     start, end, days = _window(days)
     resources = []
     for page in c.tagging.get_paginator("get_resources").paginate(
@@ -131,6 +190,17 @@ def get_p99_by_service(c: LatencyClients, service: str, days: int = 7) -> dict:
 
 def _monthly_compute_usd(invocations_per_month: float, avg_duration_ms: float, memory_mb: int,
                          prices: dict[str, float | None]) -> float | None:
+    """Estimate a Lambda function's monthly compute cost.
+
+    Args:
+        invocations_per_month: Monthly invocation count.
+        avg_duration_ms: Average duration in milliseconds.
+        memory_mb: Configured memory in MB.
+        prices: Lambda prices with `gb_second` and `request` keys.
+
+    Returns:
+        The monthly cost in USD, or None if a price is missing.
+    """
     if prices.get("gb_second") is None or prices.get("request") is None:
         return None
     gb_seconds = invocations_per_month * (avg_duration_ms / 1000) * (memory_mb / 1024)
@@ -138,6 +208,16 @@ def _monthly_compute_usd(invocations_per_month: float, avg_duration_ms: float, m
 
 
 def get_lambda_cold_starts(c: LatencyClients, function: str, days: int = 7) -> dict:
+    """Get duration, cold-start and cost stats for one Lambda function.
+
+    Args:
+        c: Latency clients.
+        function: Function name or ARN.
+        days: Look-back window in days.
+
+    Returns:
+        An envelope dict with the function's stats, or an error.
+    """
     start, end, days = _window(days)
     try:
         cfg = c.lambda_.get_function_configuration(FunctionName=function)
@@ -198,6 +278,16 @@ def get_lambda_cold_starts(c: LatencyClients, function: str, days: int = 7) -> d
 # --------------------------------------------------------------------------- #
 
 def get_rds_top_waits(c: LatencyClients, db_id: str, hours: int = 24) -> dict:
+    """Get the top Performance Insights wait events for an RDS instance.
+
+    Args:
+        c: Latency clients.
+        db_id: RDS DB instance identifier.
+        hours: Look-back window in hours (clamped to 1-168).
+
+    Returns:
+        An envelope dict with the top waits, or an error/note.
+    """
     hours = max(1, min(hours, 24 * 7))
     end = _now()
     start = end - timedelta(hours=hours)

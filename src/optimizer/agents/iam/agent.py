@@ -81,19 +81,42 @@ SUBMIT_DESCRIPTION = (
 
 
 def build_task(run_id: str, region: str, now: datetime | None = None) -> str:
+    """Build the per-run instruction: run ID, current time and region.
+
+    Args:
+        run_id: ID of this run.
+        region: AWS region being analyzed.
+        now: Current time (for tests); defaults to now in UTC.
+
+    Returns:
+        The task text that goes after the cached prompt prefix.
+    """
     now = now or datetime.now(timezone.utc)
     return (f"Run {run_id}. Current time: {now.replace(microsecond=0).isoformat()}. "
             f"Region: {region} (IAM is global). Find over-broad IAM permissions and submit your proposals.")
 
 
 def build_prefix(mcp_tools: list, context_text: str) -> PromptPrefix:
+    """Build the cached part of the prompt for this agent.
+
+    Args:
+        mcp_tools: Tools listed by this agent's MCP server.
+        context_text: Service constraints, docs and recent decisions, as untrusted data.
+
+    Returns:
+        PromptPrefix with the tools (plus the submit tool), system prompt and context.
+    """
     tools = mcp_tools_to_anthropic(mcp_tools) + [
         submit_tool(AgentProposal.model_json_schema(), SUBMIT_DESCRIPTION)]
     return PromptPrefix(tools=tuple(tools), system=SYSTEM_PROMPT, context=context_text)
 
 
 def server_params() -> StdioServerParameters:
-    """Same minimal env as the cost server: AWS session only, no Anthropic key."""
+    """Same minimal env as the cost server: AWS session only, no Anthropic key.
+
+    Returns:
+        How to start this agent's MCP tool server as a subprocess.
+    """
     keep = ("PATH", "HOME", "LANG", "OPTIMIZER_AWS_ACCOUNT_ID", "AWS_PROFILE", "AWS_REGION",
             "AWS_DEFAULT_REGION", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
             "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
@@ -104,6 +127,18 @@ def server_params() -> StdioServerParameters:
 
 async def run_iam_agent(*, llm: LLM, config: Config, run_id: str, context_text: str,
                         mcp_server=None) -> AgentResult:
+    """Run the iam agent once: start its tool server, then the tool loop.
+
+    Args:
+        llm: The model client.
+        config: Loaded config.yaml.
+        run_id: ID of this run.
+        context_text: Service context for the prompt.
+        mcp_server: An in-process server for tests; normally a subprocess is started.
+
+    Returns:
+        AgentResult from the tool loop.
+    """
     async with Client(mcp_server or server_params()) as client:
         mcp_tools = (await client.list_tools()).tools
         return await run_tool_loop(

@@ -21,11 +21,31 @@ CFG = LedgerConfig()
 
 
 def prop_event(pid, arn=FN, kind="resize_up", cost=0.6, p99=1590.0):
+    """Build a logged proposal event.
+
+    Args:
+        pid: Proposal ID (its prefix is the agent).
+        arn: Resource ARN.
+        kind: Change kind.
+        cost: Monthly cost delta.
+        p99: Current P99 in ms.
+
+    Returns:
+        The event dict.
+    """
     return {"kind": "proposal", "id": pid, "agent": pid.split("-")[0], "resource_arn": arn, "change_kind": kind,
             "estimated_impact": {"monthly_cost_delta_usd": cost}, "current_p99_ms": p99}
 
 
 def write_run(dir_, run_id, events, mode="dry_run"):
+    """Write a run log with a run_start event followed by the given events.
+
+    Args:
+        dir_: Runs directory.
+        run_id: Run ID.
+        events: Events to write.
+        mode: Run mode in run_start.
+    """
     dir_.mkdir(exist_ok=True)
     (dir_ / f"{run_id}.jsonl").write_text("\n".join(json.dumps(e) for e in
                                                     [{"kind": "run_start", "mode": mode}] + events) + "\n")
@@ -74,6 +94,21 @@ def test_newest_decision_wins_and_old_proposals_without_change_kind_are_skipped(
 
 def proposal(pid="latency-r9-001", arn=FN, kind="resize_up", cost=0.6, p99=1590.0, agent="latency",
              category="latency", p99_delta=-1000.0):
+    """Build a latency Proposal for ledger tests.
+
+    Args:
+        pid: Proposal ID.
+        arn: Resource ARN.
+        kind: Change kind.
+        cost: Monthly cost delta.
+        p99: Current P99 in ms.
+        agent: Agent name.
+        category: Proposal category.
+        p99_delta: Estimated P99 change in ms.
+
+    Returns:
+        The Proposal.
+    """
     return Proposal(id=pid, agent=agent, run_id="r9", service="checkout", iac_repo="repo", iac_path="sandbox",
                     resource_arn=arn, category=category, change_kind=kind, change_summary="Change memory size",
                     rationale="Cold starts dominate P99.", evidence=[{
@@ -87,6 +122,19 @@ def proposal(pid="latency-r9-001", arn=FN, kind="resize_up", cost=0.6, p99=1590.
 
 
 def entry(days_ago=10, decision="rejected", kind="resize_up", cost=0.6, p99=1590.0, pr=None):
+    """Build a ledger Entry for the test function.
+
+    Args:
+        days_ago: How long ago it was decided.
+        decision: The decision.
+        kind: Change kind.
+        cost: Monthly cost delta.
+        p99: P99 at the time, in ms.
+        pr: PR reference, if any.
+
+    Returns:
+        The Entry.
+    """
     return Entry(resource_arn=FN, change_kind=kind, decision=decision, decided_at=NOW - timedelta(days=days_ago),
                  proposal_id="latency-old-001", agent="latency", pr=pr, monthly_cost_delta_usd=cost,
                  current_p99_ms=p99)
@@ -126,6 +174,14 @@ def test_match_is_exact_on_resource_and_change_kind():
 # ---- rule R0 ----------------------------------------------------------------------
 
 def rc(entries):
+    """Build a rule context that uses the given ledger.
+
+    Args:
+        entries: Ledger entries.
+
+    Returns:
+        The RuleContext.
+    """
     T = Thresholds(max_p99_increase_ms=10, max_sla_headroom_fraction=0.25, max_latency_fix_monthly_cost_usd=20)
     return RuleContext(constraints={"_default": ServiceConstraints(owner="x", criticality="low")}, docs={},
                        tag_map={}, defaults=T, ledger=entries, ledger_cfg=CFG, now=NOW)
@@ -160,9 +216,24 @@ def test_round_trip_and_missing_object_is_empty():
 
     class S3:
         def __init__(self, body=None, code=None):
+            """Fake S3 that returns a body or fails with an error code.
+
+            Args:
+                body: Object bytes to return.
+                code: Error code to raise instead.
+            """
             self.body, self.code = body, code
 
         def get_object(self, Bucket, Key):
+            """Return the ledger object or raise the configured error.
+
+            Args:
+                Bucket: Bucket name (ignored).
+                Key: Object key; must be the ledger key.
+
+            Returns:
+                A GetObject-shaped response.
+            """
             assert Key == ledger.LEDGER_KEY
             if self.code:
                 from botocore.exceptions import ClientError
@@ -182,6 +253,14 @@ def test_sync_only_writes_as_the_ledger_writer(tmp_path, monkeypatch):
     puts = []
 
     def session(arn):
+        """Fake boto3 session for a given identity that records uploads.
+
+        Args:
+            arn: Caller ARN returned by STS.
+
+        Returns:
+            The fake session.
+        """
         return SimpleNamespace(client=lambda svc: SimpleNamespace(
             get_caller_identity=lambda: {"Arn": arn},
             put_object=lambda **kw: puts.append(kw)))

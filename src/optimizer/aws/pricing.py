@@ -22,7 +22,14 @@ PRICING_REGION = "us-east-1"
 
 
 def _first_usd_price(price_list: list[str]) -> float | None:
-    """Pull the on-demand USD price out of GetProducts' nested JSON strings."""
+    """Pull the on-demand USD price out of GetProducts' nested JSON strings.
+
+    Args:
+        price_list: PriceList JSON strings from GetProducts.
+
+    Returns:
+        The first positive USD price, or None.
+    """
     for item in price_list:
         product = json.loads(item)
         for term in product.get("terms", {}).get("OnDemand", {}).values():
@@ -34,7 +41,22 @@ def _first_usd_price(price_list: list[str]) -> float | None:
 
 
 def _lookup(pricing_client: Any, service_code: str, filters: dict[str, str]) -> float | None:
+    """Look up one on-demand price, using the local cache.
+
+    Args:
+        pricing_client: AWS Pricing client.
+        service_code: Pricing service code, e.g. AmazonEC2.
+        filters: Attribute -> value TERM_MATCH filters.
+
+    Returns:
+        The USD price, or None if not found.
+    """
     def fetch():
+        """Call GetProducts and extract the price.
+
+        Returns:
+            The USD price, or None.
+        """
         resp = pricing_client.get_products(
             ServiceCode=service_code,
             Filters=[{"Type": "TERM_MATCH", "Field": k, "Value": v} for k, v in sorted(filters.items())],
@@ -51,7 +73,16 @@ def _lookup(pricing_client: Any, service_code: str, filters: dict[str, str]) -> 
 
 
 def ec2_hourly_usd(pricing_client: Any, region: str, instance_type: str) -> float | None:
-    """Linux, shared tenancy, on-demand."""
+    """Linux, shared tenancy, on-demand.
+
+    Args:
+        pricing_client: AWS Pricing client.
+        region: AWS region code.
+        instance_type: EC2 instance type, e.g. t3.micro.
+
+    Returns:
+        The hourly USD price, or None.
+    """
     return _lookup(pricing_client, "AmazonEC2", {
         "regionCode": region,
         "instanceType": instance_type,
@@ -63,7 +94,16 @@ def ec2_hourly_usd(pricing_client: Any, region: str, instance_type: str) -> floa
 
 
 def ebs_gb_month_usd(pricing_client: Any, region: str, volume_type: str) -> float | None:
-    """Storage price per GB-month (not IOPS/throughput extras)."""
+    """Storage price per GB-month (not IOPS/throughput extras).
+
+    Args:
+        pricing_client: AWS Pricing client.
+        region: AWS region code.
+        volume_type: EBS volume type, e.g. gp3.
+
+    Returns:
+        The USD price per GB-month, or None.
+    """
     return _lookup(pricing_client, "AmazonEC2", {
         "regionCode": region,
         "productFamily": "Storage",
@@ -82,7 +122,14 @@ LAMBDA_GROUPS = {
 
 def _first_tier_x86_usd(price_list: list[str]) -> float | None:
     """Lambda compute is tiered (cheaper after billions of GB-seconds): take the
-    tier that starts at 0, and skip the Arm (Graviton) price."""
+    tier that starts at 0, and skip the Arm (Graviton) price.
+
+    Args:
+        price_list: PriceList JSON strings from GetProducts.
+
+    Returns:
+        The first-tier x86 USD price, or None.
+    """
     for item in price_list:
         product = json.loads(item)
         if product.get("product", {}).get("attributes", {}).get("usagetype", "").endswith("-ARM"):
@@ -97,10 +144,26 @@ def _first_tier_x86_usd(price_list: list[str]) -> float | None:
 
 
 def lambda_prices(pricing_client: Any, region: str) -> dict[str, float | None]:
-    """{"gb_second", "request", "provisioned_gb_second"} in USD; None if a lookup failed."""
+    """{"gb_second", "request", "provisioned_gb_second"} in USD; None if a lookup failed.
+
+    Args:
+        pricing_client: AWS Pricing client.
+        region: AWS region code.
+
+    Returns:
+        Price name -> USD price or None.
+    """
     out: dict[str, float | None] = {}
     for key, group in LAMBDA_GROUPS.items():
         def fetch(group=group):
+            """Call GetProducts for one Lambda price group.
+
+            Args:
+                group: Pricing group name.
+
+            Returns:
+                The first-tier x86 USD price, or None.
+            """
             resp = pricing_client.get_products(
                 ServiceCode="AWSLambda", MaxResults=50,
                 Filters=[{"Type": "TERM_MATCH", "Field": "regionCode", "Value": region},

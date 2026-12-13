@@ -31,9 +31,29 @@ CLOCK_SKEW = timedelta(minutes=10)
 
 def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None, lambda_: Any = None,
                    rds: Any = None) -> ExistsFn:
-    """Existence checks using only actions on the agent role's allow-list."""
+    """Existence checks using only actions on the agent role's allow-list.
+
+    Args:
+        ec2: EC2 client.
+        s3: S3 client.
+        account_id: The AWS account ID; ARNs from other accounts never exist.
+        iam: IAM client, to check roles.
+        lambda_: Lambda client, to check functions.
+        rds: RDS client, to check DB instances.
+
+    Returns:
+        A function that checks whether an ARN exists.
+    """
 
     def exists(arn: str) -> bool | None:
+        """Check whether a resource exists.
+
+        Args:
+            arn: Resource ARN.
+
+        Returns:
+            True or False, or None for a resource type it can't check.
+        """
         parts = arn.split(":", 5)
         service, acct, resource = parts[2], parts[4], parts[5]
         if acct and acct != account_id:
@@ -72,6 +92,15 @@ def make_exists_fn(ec2: Any, s3: Any, account_id: str, iam: Any = None, lambda_:
 
 
 def _evidence_problem(p: AgentProposal, now: datetime) -> str | None:
+    """Sanity-check a proposal's evidence windows and timestamps.
+
+    Args:
+        p: The proposal.
+        now: Current time.
+
+    Returns:
+        A description of the first problem, or None.
+    """
     for e in p.evidence:
         if e.window_start > e.window_end:
             return f"evidence '{e.metric}': window_start is after window_end"
@@ -83,6 +112,21 @@ def _evidence_problem(p: AgentProposal, now: datetime) -> str | None:
 def validate(raw_items: list[dict] | None, *, agent: AgentName, run_id: str, ctx: LoadedContext,
              exists: ExistsFn, now: datetime | None = None
              ) -> tuple[list[Proposal], list[UnmanagedFinding], list[Rejected]]:
+    """Validate an agent's raw output into proposals, unmanaged findings and rejections.
+
+    Checks the schema, the resource's existence, protection, IaC tags and evidence.
+
+    Args:
+        raw_items: The agent's submitted items.
+        agent: Agent name.
+        run_id: Run ID.
+        ctx: Loaded context (tags and constraints).
+        exists: Resource existence check.
+        now: Current time, injectable for tests.
+
+    Returns:
+        A tuple of (proposals, unmanaged findings, rejected items).
+    """
     now = now or datetime.now(timezone.utc)
     proposals: list[Proposal] = []
     unmanaged: list[UnmanagedFinding] = []
@@ -90,6 +134,13 @@ def validate(raw_items: list[dict] | None, *, agent: AgentName, run_id: str, ctx
     seen: set[str] = set()
 
     def reject(reason: str, raw: dict, arn: str | None = None) -> None:
+        """Record a rejected item.
+
+        Args:
+            reason: Why it was rejected.
+            raw: The raw item.
+            arn: Its resource ARN, if known.
+        """
         rejected.append(Rejected(agent=agent, run_id=run_id, reason=reason, resource_arn=arn,
                                  raw=raw if isinstance(raw, dict) else {"value": str(raw)}))
 

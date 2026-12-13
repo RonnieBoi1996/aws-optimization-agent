@@ -26,6 +26,14 @@ CASES = [
 
 
 def inventory(age_hours=72):
+    """Build a sandbox inventory with one resource per main eval case.
+
+    Args:
+        age_hours: How old the seeded resources are at run time.
+
+    Returns:
+        The SandboxInventory.
+    """
     created = RUN_TIME - timedelta(hours=age_hours)
     by_case = {"idle-ec2": ARN["instance/i-idle"], "oversized-ec2": ARN["instance/i-big"],
                "postmortem-ec2": ARN["instance/i-pm"], "unattached-ebs": ARN["volume/vol-data"],
@@ -35,10 +43,26 @@ def inventory(age_hours=72):
 
 
 def p(arn):
+    """Build a minimal proposal for a resource.
+
+    Args:
+        arn: Resource ARN.
+
+    Returns:
+        The proposal dict.
+    """
     return {"resource_arn": arn}
 
 
 def outcomes(result):
+    """Get each case's outcome from an eval result.
+
+    Args:
+        result: The eval result.
+
+    Returns:
+        Case ID -> outcome.
+    """
     return {r.case: r.outcome for r in result.results}
 
 
@@ -125,6 +149,14 @@ def test_find_seeded_uses_tags_skips_terminated_and_snapshots():
     ami = ec2.describe_images()["Images"][0]["ImageId"]
 
     def run(case):
+        """Launch a sandbox instance tagged with an eval case in moto.
+
+        Args:
+            case: Eval case ID.
+
+        Returns:
+            The instance ID.
+        """
         tags = [{"Key": "environment", "Value": "sandbox"}, {"Key": "eval_case", "Value": case}]
         return ec2.run_instances(ImageId=ami, InstanceType="t3.nano", MinCount=1, MaxCount=1,
                                  TagSpecifications=[{"ResourceType": "instance", "Tags": tags}]

@@ -41,7 +41,14 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 
 def scrub(text: str) -> str:
-    """Return `text` with anything secret-looking replaced by [REDACTED]."""
+    """Return `text` with anything secret-looking replaced by [REDACTED].
+
+    Args:
+        text: Text to clean.
+
+    Returns:
+        The scrubbed text.
+    """
     if not text:
         return text
     for name, pattern in _PATTERNS:
@@ -58,7 +65,14 @@ def scrub(text: str) -> str:
 
 
 def scrub_obj(obj):
-    """Recursively scrub every string inside dicts/lists (for JSON log events)."""
+    """Recursively scrub every string inside dicts/lists (for JSON log events).
+
+    Args:
+        obj: A string, dict, list or other value.
+
+    Returns:
+        The same structure with every string scrubbed.
+    """
     if isinstance(obj, str):
         return scrub(obj)
     if isinstance(obj, dict):
@@ -73,6 +87,13 @@ def untrusted_block(source: str, content: str) -> str:
 
     Any closing tag inside the content is neutralised so the data cannot
     "escape" the block and pretend to be instructions.
+
+    Args:
+        source: Label for where the data came from.
+        content: The data.
+
+    Returns:
+        The scrubbed, wrapped text.
     """
     safe = scrub(content).replace("</untrusted_data", "&lt;/untrusted_data")
     safe_source = re.sub(r"[^A-Za-z0-9_./:@-]", "_", source)

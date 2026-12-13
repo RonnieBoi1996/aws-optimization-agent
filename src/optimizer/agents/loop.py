@@ -49,6 +49,12 @@ def mcp_tools_to_anthropic(mcp_tools: list[Any]) -> list[dict]:
 
     Sorting makes the order independent of the server's internals, so the
     tool list is byte-identical on every run (section 8.3).
+
+    Args:
+        mcp_tools: Tool definitions as listed by an MCP server.
+
+    Returns:
+        Anthropic tool definitions (name, description, input_schema), sorted by name.
     """
     out = []
     for t in sorted(mcp_tools, key=lambda t: t.name):
@@ -59,10 +65,25 @@ def mcp_tools_to_anthropic(mcp_tools: list[Any]) -> list[dict]:
 
 
 def inline_refs(schema: dict) -> dict:
-    """Replace pydantic's $ref/$defs with the definitions themselves."""
+    """Replace pydantic's $ref/$defs with the definitions themselves.
+
+    Args:
+        schema: A JSON schema as produced by pydantic, possibly with $defs.
+
+    Returns:
+        The same schema with every $ref replaced by its definition and $defs removed.
+    """
     defs = schema.get("$defs", {})
 
     def walk(node):
+        """Recursively replace $ref nodes with their definitions.
+
+        Args:
+            node: Any part of the schema (dict, list or scalar).
+
+        Returns:
+            The node with references resolved.
+        """
         if isinstance(node, dict):
             if "$ref" in node:
                 return walk(defs[node["$ref"].split("/")[-1]])
@@ -75,6 +96,15 @@ def inline_refs(schema: dict) -> dict:
 
 
 def submit_tool(item_schema: dict, description: str) -> dict:
+    """Build the tool the agent calls once at the end to hand in its proposals.
+
+    Args:
+        item_schema: JSON schema of one proposal (AgentProposal).
+        description: What the tool is for, shown to the model.
+
+    Returns:
+        An Anthropic tool definition taking `proposals` and an optional `skipped` list.
+    """
     return {
         "name": SUBMIT_TOOL_NAME,
         "description": description,
@@ -98,7 +128,15 @@ def submit_tool(item_schema: dict, description: str) -> dict:
 
 
 def clean_skipped(raw: Any, limit: int = 50) -> list[dict]:
-    """Keep only well-formed {resource_arn, reason} items, bounded and scrubbed (model output)."""
+    """Keep only well-formed {resource_arn, reason} items, bounded and scrubbed (model output).
+
+    Args:
+        raw: The `skipped` value from the model's submit call (anything).
+        limit: Maximum number of items to keep.
+
+    Returns:
+        A list of {"resource_arn", "reason"} dicts, truncated and with secrets scrubbed.
+    """
     out = []
     for item in raw if isinstance(raw, list) else []:
         if isinstance(item, dict) and isinstance(item.get("resource_arn"), str) and isinstance(item.get("reason"), str):
@@ -107,6 +145,15 @@ def clean_skipped(raw: Any, limit: int = 50) -> list[dict]:
 
 
 def _tool_result_text(result: Any) -> tuple[str, bool]:
+    """Turn an MCP tool result into text for the model.
+
+    Args:
+        result: The MCP CallToolResult.
+
+    Returns:
+        (text, is_error): the result's text (or its structured content as JSON), truncated to
+        MAX_TOOL_RESULT_CHARS, and whether the tool reported an error.
+    """
     texts = [getattr(b, "text", "") for b in result.content if getattr(b, "type", "") == "text"]
     text = "\n".join(texts) or json.dumps(result.structured_content or {}, default=str)
     if len(text) > MAX_TOOL_RESULT_CHARS:
@@ -118,6 +165,27 @@ async def run_tool_loop(*, llm: LLM, agent: str, role: ModelRole, prefix: Prompt
                         task: str, mcp_client: Any, max_turns: int,
                         submit_name: str = SUBMIT_TOOL_NAME,
                         check_submit: SubmitCheck | None = None) -> AgentResult:
+    """Run one agent: model turn, tool calls, repeat until it submits or runs out of turns.
+
+    Each turn the model may call its MCP tools; results go back wrapped as untrusted data. The
+    loop ends when the model calls the submit tool and `check_submit` accepts the payload.
+
+    Args:
+        llm: The model client (logs every call to the run log).
+        agent: Agent name, e.g. "cost" (used in logs, spans and usage).
+        role: Model role from config.yaml ("smart" or "fast").
+        prefix: The cached part of the prompt: tools, system prompt, context.
+        task: The per-run instruction that follows the cached prefix.
+        mcp_client: Connected MCP client for this agent's tool server.
+        max_turns: Maximum number of model calls.
+        submit_name: Name of the tool that ends the loop.
+        check_submit: Optional check on the submit payload; returns a problem text to make the
+            model retry, or None to accept.
+
+    Returns:
+        AgentResult with the submitted proposals (None if it never submitted), the number of
+        turns, why it stopped, the tools it called and what it skipped.
+    """
     history: list[dict] = []
     calls: list[str] = []
     reminded = False

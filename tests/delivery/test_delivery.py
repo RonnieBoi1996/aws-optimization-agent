@@ -50,6 +50,14 @@ resource "terraform_data" "web" {
 
 @pytest.fixture
 def repo(tmp_path):
+    """A fake clone with a sandbox stack and an infra/ folder.
+
+    Args:
+        tmp_path: Per-test temp directory.
+
+    Returns:
+        The clone's root.
+    """
     root = tmp_path / "clone"
     (root / "sandbox").mkdir(parents=True)
     (root / "sandbox" / "main.tf").write_text(STACK_TF)
@@ -60,6 +68,14 @@ def repo(tmp_path):
 
 @pytest.fixture
 def config(tmp_path):
+    """The real config with temp output dirs and the Terraform docs server off.
+
+    Args:
+        tmp_path: Per-test temp directory.
+
+    Returns:
+        The Config.
+    """
     c = load_config()
     c.paths.out_dir = str(tmp_path / "out")
     c.paths.runs_dir = str(tmp_path / "runs")
@@ -68,6 +84,14 @@ def config(tmp_path):
 
 
 def managed(**over):
+    """Build a cost proposal for a volume in the sandbox stack.
+
+    Args:
+        **over: Fields to override.
+
+    Returns:
+        The proposal dict.
+    """
     p = proposal(arn=f"arn:aws:ec2:eu-west-1:{ACCT}:volume/vol-0abc")
     p.update(id="cost-r1-001", agent="cost", run_id="r1", service="sandbox",
              iac_repo="aws-optimization-agent", iac_path="sandbox", expected_plan_addresses=[])
@@ -265,6 +289,17 @@ def test_pr_text_never_contains_the_account_id():
 # ---- synthesizer loop (scripted model) ------------------------------------------------
 
 def synth_for(config, repo, responses, tmp_path):
+    """Build a Synthesizer that uses the fake repo and scripted model responses.
+
+    Args:
+        config: Test config.
+        repo: Fake clone root.
+        responses: Scripted model responses.
+        tmp_path: Per-test temp directory.
+
+    Returns:
+        A tuple of (Synthesizer, fake client).
+    """
     run_log = RunLog(tmp_path / "runs", "r1")
     fake = ScriptedClient(responses)
     s = Synthesizer(config, LLM(config, run_log=run_log, client=fake), "r1", tmp_path / "work",
@@ -274,6 +309,14 @@ def synth_for(config, repo, responses, tmp_path):
 
 
 def submit(**inp):
+    """Build a model response that calls the submit tool.
+
+    Args:
+        **inp: The submit tool's input.
+
+    Returns:
+        The fake message.
+    """
     return msg(block("tool_use", id=f"s{len(inp)}", name=SUBMIT, input=inp))
 
 
@@ -320,30 +363,93 @@ def test_synth_prefix_is_byte_identical_between_runs(config):
 # ---- publisher (fake GitHub MCP server) ---------------------------------------------
 
 def fake_github() -> tuple[MCPServer, list]:
+    """Build an in-process fake of the GitHub MCP server that logs every call.
+
+    Returns:
+        A tuple of (server, call log).
+    """
     srv, log = MCPServer("fake-github"), []
 
     @srv.tool()
     def list_pull_requests(owner: str, repo: str, head: str = "", state: str = "open", fields: list[str] | None = None) -> str:
+        """Fake: there are no PRs.
+
+        Args:
+            owner: Repo owner.
+            repo: Repo name.
+            head: Head branch filter.
+            state: State filter.
+            fields: Fields to return.
+
+        Returns:
+            An empty JSON list.
+        """
         log.append(("list_pull_requests", head))
         return "[]"
 
     @srv.tool()
     def create_branch(owner: str, repo: str, branch: str, from_branch: str = "") -> str:
+        """Fake: create a branch.
+
+        Args:
+            owner: Repo owner.
+            repo: Repo name.
+            branch: New branch.
+            from_branch: Branch to start from.
+
+        Returns:
+            An empty JSON object.
+        """
         log.append(("create_branch", branch, from_branch))
         return "{}"
 
     @srv.tool()
     def push_files(owner: str, repo: str, branch: str, files: list[dict], message: str) -> str:
+        """Fake: push files in one commit.
+
+        Args:
+            owner: Repo owner.
+            repo: Repo name.
+            branch: Branch to push to.
+            files: Files to push.
+            message: Commit message.
+
+        Returns:
+            An empty JSON object.
+        """
         log.append(("push_files", branch, files, message))
         return "{}"
 
     @srv.tool()
     def create_pull_request(owner: str, repo: str, title: str, head: str, base: str, body: str = "") -> str:
+        """Fake: open a PR.
+
+        Args:
+            owner: Repo owner.
+            repo: Repo name.
+            title: PR title.
+            head: Head branch.
+            base: Base branch.
+            body: PR description.
+
+        Returns:
+            JSON with the PR URL.
+        """
         log.append(("create_pull_request", title, head, base, body))
         return json.dumps({"html_url": "https://github.com/o/r/pull/7"})
 
     @srv.tool()
     def merge_pull_request(owner: str, repo: str, pullNumber: int) -> str:  # exists on the real server too
+        """Fake: merge a PR (the publisher must never call it).
+
+        Args:
+            owner: Repo owner.
+            repo: Repo name.
+            pullNumber: PR number.
+
+        Returns:
+            "merged".
+        """
         log.append(("merge_pull_request",))
         return "merged"
 
@@ -377,6 +483,11 @@ def test_github_tools_refuse_merge():
     srv, log = fake_github()
 
     async def go():
+        """Try to merge through GitHubTools.
+
+        Returns:
+            The PermissionError raised.
+        """
         from mcp import Client
         async with Client(srv) as c:
             try:
@@ -417,11 +528,41 @@ def test_app_jwt_and_scoped_installation_token(tmp_path, monkeypatch):
     seen = {}
 
     class Resp:
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def read(self): return b'{"token": "ghs_test"}'
+        def __enter__(self):
+            """Enter the context.
+
+            Returns:
+                This response.
+            """
+            return self
+        def __exit__(self, *a):
+            """Exit the context without suppressing errors.
+
+            Args:
+                *a: Exception info (ignored).
+
+            Returns:
+                False.
+            """
+            return False
+        def read(self):
+            """Return a fake installation token response.
+
+            Returns:
+                The JSON body.
+            """
+            return b'{"token": "ghs_test"}'
 
     def opener(req, timeout):
+        """Fake urlopen that records the request.
+
+        Args:
+            req: The request.
+            timeout: Timeout (ignored).
+
+        Returns:
+            A fake response.
+        """
         seen.update(url=req.full_url, body=json.loads(req.data), auth=req.get_header("Authorization"))
         return Resp()
 

@@ -64,6 +64,14 @@ def build_messages(prefix: PromptPrefix, task: str, history: list[dict] | None =
 
     We copy everything so adding cache_control never mutates the caller's history
     (a breakpoint left behind in an old turn would push us over the 4-breakpoint limit).
+
+    Args:
+        prefix: The cached prompt prefix (system, tools, context).
+        task: The first user message.
+        history: Later turns, if any.
+
+    Returns:
+        The messages list, with a cache breakpoint on the newest turn.
     """
     first_content: list[dict] = []
     if prefix.context:
@@ -85,7 +93,17 @@ def build_messages(prefix: PromptPrefix, task: str, history: list[dict] | None =
 
 def build_request(model: ModelConfig, prefix: PromptPrefix, task: str,
                   history: list[dict] | None = None) -> dict[str, Any]:
-    """Return the full kwargs for messages.create(). Pure function = easy to test."""
+    """Return the full kwargs for messages.create(). Pure function = easy to test.
+
+    Args:
+        model: Model settings (id, max_tokens, effort).
+        prefix: The cached prompt prefix.
+        task: The first user message.
+        history: Later turns, if any.
+
+    Returns:
+        The request kwargs.
+    """
     request: dict[str, Any] = {
         "model": model.id,
         "max_tokens": model.max_tokens,
@@ -103,6 +121,14 @@ def build_request(model: ModelConfig, prefix: PromptPrefix, task: str,
 
 def _as_dict(block: Any) -> dict:
     # Assistant turns may hold SDK objects (response.content); convert to plain dicts.
+    """Convert a content block to a plain dict.
+
+    Args:
+        block: An SDK content block or a dict.
+
+    Returns:
+        The block as a dict.
+    """
     return block.model_dump(exclude_none=True) if hasattr(block, "model_dump") else dict(block)
 
 
@@ -121,12 +147,21 @@ class AgentUsage:
 
     @property
     def total_tokens(self) -> int:
+        """All tokens used: input, cache writes, cache reads and output.
+
+        Returns:
+            The total token count.
+        """
         return (self.input_tokens + self.cache_creation_input_tokens
                 + self.cache_read_input_tokens + self.output_tokens)
 
     @property
     def cache_hit_ratio(self) -> float:
-        """Share of all input tokens that were served from cache."""
+        """Share of all input tokens that were served from cache.
+
+        Returns:
+            A ratio between 0 and 1.
+        """
         total_in = self.input_tokens + self.cache_creation_input_tokens + self.cache_read_input_tokens
         return self.cache_read_input_tokens / total_in if total_in else 0.0
 
@@ -139,9 +174,19 @@ class UsageTracker:
 
     @property
     def total_tokens(self) -> int:
+        """Tokens used by all agents in this run.
+
+        Returns:
+            The total token count.
+        """
         return sum(u.total_tokens for u in self.per_agent.values())
 
     def check_budget(self) -> None:
+        """Stop the run if the token budget is used up.
+
+        Raises:
+            BudgetExceeded: If total tokens reached the run budget.
+        """
         if self.total_tokens >= self.run_token_budget:
             raise BudgetExceeded(
                 f"Run token budget exhausted: {self.total_tokens:,} used of "
@@ -149,6 +194,16 @@ class UsageTracker:
                 "Stopping cleanly; no further model calls will be made.")
 
     def record(self, agent: str, model_id: str, usage: Any) -> AgentUsage:
+        """Add one API call's usage to an agent's totals.
+
+        Args:
+            agent: Agent (or stage) name.
+            model_id: Model that served the call, used for pricing.
+            usage: The response's usage object.
+
+        Returns:
+            The agent's updated totals.
+        """
         u = self.per_agent.setdefault(agent, AgentUsage())
         # `or 0`: the cache fields can be None when caching didn't apply
         inp = usage.input_tokens or 0
@@ -169,6 +224,11 @@ class UsageTracker:
         return u
 
     def summary_table(self) -> str:
+        """Format per-agent usage and estimated cost as a text table.
+
+        Returns:
+            The table, with a total row.
+        """
         header = f"{'agent':<14}{'calls':>6}{'input':>10}{'cache_wr':>10}{'cache_rd':>10}{'output':>9}{'hit%':>7}{'est $':>10}"
         lines = [header, "-" * len(header)]
         total = AgentUsage()
@@ -182,11 +242,25 @@ class UsageTracker:
 
     @staticmethod
     def _row(name: str, u: AgentUsage) -> str:
+        """Format one row of the usage table.
+
+        Args:
+            name: Row label.
+            u: Usage totals for that row.
+
+        Returns:
+            The formatted row.
+        """
         return (f"{name:<14}{u.calls:>6}{u.input_tokens:>10,}{u.cache_creation_input_tokens:>10,}"
                 f"{u.cache_read_input_tokens:>10,}{u.output_tokens:>9,}"
                 f"{u.cache_hit_ratio * 100:>6.1f}%{u.est_usd:>10.4f}")
 
     def as_dict(self) -> dict[str, Any]:
+        """Per-agent usage as plain dicts, for the run log.
+
+        Returns:
+            Agent name -> usage fields plus cache_hit_ratio.
+        """
         return {name: {**u.__dict__, "cache_hit_ratio": round(u.cache_hit_ratio, 4)}
                 for name, u in self.per_agent.items()}
 
@@ -200,6 +274,13 @@ class LLM:
 
     def __init__(self, config: Config, run_log: RunLog | None = None,
                  client: anthropic.Anthropic | None = None):
+        """Create the model client wrapper.
+
+        Args:
+            config: Loaded optimizer config.
+            run_log: Run log to record calls in, if any.
+            client: Anthropic client to use (defaults to one built from the environment).
+        """
         self.config = config
         self.run_log = run_log
         # Credentials come from the environment (ANTHROPIC_API_KEY); never hardcoded.
@@ -213,6 +294,14 @@ class LLM:
                                   run_token_budget=config.guardrails.run_token_budget)
 
     def model(self, role: ModelRole) -> ModelConfig:
+        """Get the model settings for a role.
+
+        Args:
+            role: Model role, e.g. agent or synthesizer.
+
+        Returns:
+            That role's model config.
+        """
         return getattr(self.config.models, role)
 
     def call(self, *, agent: str, role: ModelRole, prefix: PromptPrefix, task: str,
@@ -221,6 +310,19 @@ class LLM:
 
         Callers running a tool loop must append `response.content` to history
         unchanged (it may contain thinking blocks the API expects back).
+
+        Args:
+            agent: Agent (or stage) name, for usage tracking.
+            role: Which configured model to use.
+            prefix: The cached prompt prefix.
+            task: The first user message.
+            history: Later turns, if any.
+
+        Returns:
+            The SDK Message.
+
+        Raises:
+            BudgetExceeded: If the run's token budget is used up.
         """
         self.usage.check_budget()
         model = self.model(role)

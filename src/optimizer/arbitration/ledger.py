@@ -56,6 +56,14 @@ class Entry(BaseModel):
 
 
 def bucket_name(config: Config) -> str:
+    """Name of the S3 bucket that stores the decision ledger.
+
+    Args:
+        config: Loaded optimizer config.
+
+    Returns:
+        The bucket name.
+    """
     return f"optimizer-ledger-{config.aws.account_id}-{config.aws.region}"
 
 
@@ -64,6 +72,17 @@ def bucket_name(config: Config) -> str:
 # --------------------------------------------------------------------------- #
 
 def _entry(p: dict, decision: Decision, when: str, pr: str | None = None) -> Entry | None:
+    """Turn a proposal and its outcome into a ledger entry.
+
+    Args:
+        p: The proposal as logged (a dict).
+        decision: What happened to it (e.g. rejected, merged, pr_open).
+        when: ISO timestamp of the decision.
+        pr: PR reference, if a PR was opened.
+
+    Returns:
+        The Entry, or None for old proposals without a change_kind.
+    """
     if not p.get("change_kind"):  # proposals from before change_kind existed can't be matched exactly
         return None
     imp = p.get("estimated_impact") or {}
@@ -73,7 +92,17 @@ def _entry(p: dict, decision: Decision, when: str, pr: str | None = None) -> Ent
 
 
 def build(runs_dir: Path, prs: list[dict] | None = None) -> list[Entry]:
-    """prs: [{"proposal_id", "repo", "number", "state": open|merged|closed, "updated_at"}]."""
+    """prs: [{"proposal_id", "repo", "number", "state": open|merged|closed, "updated_at"}].
+
+    Compiles ledger entries from local run logs and GitHub PR states.
+
+    Args:
+        runs_dir: Directory with the run JSONL logs.
+        prs: PR info dicts, as above.
+
+    Returns:
+        The latest Entry per resource and change kind.
+    """
     proposals: dict[str, dict] = {}
     found: list[Entry] = []
     for path in sorted(runs_dir.glob("*.jsonl")):
@@ -106,6 +135,15 @@ def build(runs_dir: Path, prs: list[dict] | None = None) -> list[Entry]:
 
 
 def github_prs(config: Config, gh=None) -> list[dict]:
+    """List the optimizer's PRs in every target repo.
+
+    Args:
+        config: Loaded optimizer config.
+        gh: Function that calls a GitHub API path and returns JSON (defaults to `gh api`).
+
+    Returns:
+        One dict per optimizer PR: proposal_id, repo, number, state, updated_at.
+    """
     gh = gh or (lambda path: json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True,
                                                          text=True).stdout))
     out = []
@@ -126,7 +164,17 @@ def github_prs(config: Config, gh=None) -> list[dict]:
 
 def match(p: Proposal, entries: list[Entry], cfg: LedgerConfig, now: datetime) -> tuple[str | None, str]:
     """(drop reason, history note). A drop reason means R0 drops the proposal; a history
-    note alone means it was decided before but comes back (expired or new evidence)."""
+    note alone means it was decided before but comes back (expired or new evidence).
+
+    Args:
+        p: The new proposal.
+        entries: Ledger entries.
+        cfg: Ledger settings (suppress/snooze days, evidence thresholds).
+        now: Current time.
+
+    Returns:
+        A tuple of (drop reason or None, history note).
+    """
     ent = next((e for e in entries if e.resource_arn == p.resource_arn and e.change_kind == p.change_kind), None)
     if ent is None:
         return None, ""
@@ -145,6 +193,16 @@ def match(p: Proposal, entries: list[Entry], cfg: LedgerConfig, now: datetime) -
 
 
 def _evidence_changed(p: Proposal, ent: Entry, cfg: LedgerConfig) -> str:
+    """Check whether the evidence moved enough to revisit a past decision.
+
+    Args:
+        p: The new proposal.
+        ent: The earlier ledger entry for the same change.
+        cfg: Ledger thresholds.
+
+    Returns:
+        A description of what changed, or "" if nothing significant did.
+    """
     new_cost, old_cost = p.estimated_impact.monthly_cost_delta_usd, ent.monthly_cost_delta_usd
     if old_cost is not None and old_cost < 0 and new_cost <= cfg.cost_change_ratio * old_cost:
         return f"the saving grew from ${-old_cost:,.2f} to ${-new_cost:,.2f}/month"
@@ -155,7 +213,16 @@ def _evidence_changed(p: Proposal, ent: Entry, cfg: LedgerConfig) -> str:
 
 
 def prompt_text(entries: list[Entry], now: datetime, cfg: LedgerConfig) -> str:
-    """The "Recent decisions" block for the agents' context (wrapped as untrusted data by the caller)."""
+    """The "Recent decisions" block for the agents' context (wrapped as untrusted data by the caller).
+
+    Args:
+        entries: Ledger entries.
+        now: Current time.
+        cfg: Ledger settings.
+
+    Returns:
+        The text block, or "" if no entry is still active.
+    """
     live = [e for e in entries if e.decision == "pr_open" or
             now < e.decided_at + timedelta(days=cfg.snooze_days if e.decision == "snoozed" else cfg.suppress_days)]
     if not live:
@@ -177,11 +244,30 @@ def prompt_text(entries: list[Entry], now: datetime, cfg: LedgerConfig) -> str:
 # --------------------------------------------------------------------------- #
 
 def dumps(entries: list[Entry]) -> str:
+    """Serialize ledger entries to the ledger's JSON format.
+
+    Args:
+        entries: The entries to write.
+
+    Returns:
+        The JSON text.
+    """
     return json.dumps({"version": 1, "generated_at": datetime.now(timezone.utc).isoformat(),
                        "entries": [e.model_dump(mode="json") for e in entries]}, indent=1, sort_keys=True)
 
 
 def loads(text: str) -> list[Entry]:
+    """Parse the ledger's JSON format.
+
+    Args:
+        text: The JSON text.
+
+    Returns:
+        The ledger entries.
+
+    Raises:
+        ValueError: If the ledger version is unknown.
+    """
     doc = json.loads(text)
     if doc.get("version") != 1:
         raise ValueError("unknown ledger version")
@@ -191,7 +277,15 @@ def loads(text: str) -> list[Entry]:
 def read(s3: Any, bucket: str) -> list[Entry]:
     """Read the ledger. Not created yet = empty. Any other error (e.g. access denied) is
     raised, so the run can log it as "no decision memory" instead of pretending the
-    ledger is empty."""
+    ledger is empty.
+
+    Args:
+        s3: S3 client.
+        bucket: Ledger bucket name.
+
+    Returns:
+        The ledger entries.
+    """
     try:
         body = s3.get_object(Bucket=bucket, Key=LEDGER_KEY)["Body"].read()
     except Exception as e:  # botocore ClientError: NoSuchKey / NoSuchBucket on first use
@@ -203,7 +297,19 @@ def read(s3: Any, bucket: str) -> list[Entry]:
 
 
 def sync(config: Config, prs: list[dict] | None = None, session: Any = None) -> int:
-    """Compile from local run logs (+ GitHub) and upload as the ledger writer. Returns entries."""
+    """Compile from local run logs (+ GitHub) and upload as the ledger writer. Returns entries.
+
+    Args:
+        config: Loaded optimizer config.
+        prs: PR info to use instead of querying GitHub.
+        session: Boto3 session to use instead of the writer profile.
+
+    Returns:
+        The number of entries uploaded.
+
+    Raises:
+        RuntimeError: If not running as the optimizer-ledger-writer role.
+    """
     import boto3
     entries = build(config.resolve(config.paths.runs_dir), prs if prs is not None else github_prs(config))
     session = session or boto3.Session(profile_name=config.ledger.writer_profile, region_name=config.aws.region)
@@ -217,7 +323,11 @@ def sync(config: Config, prs: list[dict] | None = None, session: Any = None) -> 
 
 
 def auto_sync(config: Config) -> None:
-    """After a run: keep the ledger current. Never fails the run (e.g. SSO expired)."""
+    """After a run: keep the ledger current. Never fails the run (e.g. SSO expired).
+
+    Args:
+        config: Loaded optimizer config.
+    """
     if not config.ledger.enabled:
         return
     try:

@@ -20,6 +20,14 @@ ACCT = "111122223333"
 
 @pytest.fixture
 def key(tmp_path):
+    """Create a sealing key pair in a temp dir.
+
+    Args:
+        tmp_path: Per-test temp directory.
+
+    Returns:
+        A tuple of (private key path, public key PEM).
+    """
     path = tmp_path / "k.pem"
     pub = seal.keygen(path)
     return path, pub
@@ -79,6 +87,16 @@ def test_cli_seal_refuses_without_a_public_key(monkeypatch, tmp_path, capsys):
 # ---- CloudTrail audit --------------------------------------------------------------
 
 def ct_event(role_path, name, error=None):
+    """Build a CloudTrail lookup result for a call by a role.
+
+    Args:
+        role_path: Role path and name, e.g. optimizer/optimizer-agent-read.
+        name: API call name.
+        error: Error code, if the call was denied.
+
+    Returns:
+        A LookupEvents-shaped event.
+    """
     ev = {"eventTime": "2026-12-01T10:00:00Z", "awsRegion": "eu-west-1", "eventSource": "sns.amazonaws.com",
           "eventName": name, "userIdentity": {"sessionContext": {"sessionIssuer": {
               "arn": f"arn:aws:iam::{ACCT}:role/{role_path}"}}}}
@@ -105,11 +123,26 @@ def test_audit_keeps_only_the_agent_roles_writes_and_splits_denied():
 # ---- report -----------------------------------------------------------------------
 
 def write_run(runs_dir, run_id, events):
+    """Write a run log.
+
+    Args:
+        runs_dir: Runs directory.
+        run_id: Run ID.
+        events: Events to write.
+    """
     runs_dir.mkdir(exist_ok=True)
     (runs_dir / f"{run_id}.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
 
 
 def usage(usd):
+    """Build a usage dict with a cost-agent spend.
+
+    Args:
+        usd: Estimated USD.
+
+    Returns:
+        The usage dict.
+    """
     return {"cost": {"est_usd": usd}}
 
 
@@ -146,6 +179,14 @@ def test_report_metrics_from_run_logs(tmp_path):
 
 def test_pipeline_outcomes_count_failures_per_step_for_agent_prs_only():
     def gh(path):
+        """Fake `gh api`: one agent PR and one human PR, with check runs for the agent's.
+
+        Args:
+            path: API path.
+
+        Returns:
+            The canned response.
+        """
         if path.endswith("/pulls?state=all&per_page=100"):
             return [{"head": {"ref": "optimizer/cost-1", "sha": "s1"}}, {"head": {"ref": "m8-latency", "sha": "s2"}}]
         assert "s1" in path  # the human PR is never looked at

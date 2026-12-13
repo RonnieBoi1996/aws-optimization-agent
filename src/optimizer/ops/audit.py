@@ -34,6 +34,18 @@ AGENT_ROLE = "optimizer-agent-read"
 
 def agent_write_events(cloudtrail: Any, days: int, role_name: str = AGENT_ROLE,
                        now: datetime | None = None, since: datetime | None = None) -> list[dict]:
+    """List write (non-read-only) CloudTrail events made by the agent role.
+
+    Args:
+        cloudtrail: CloudTrail client for one region.
+        days: Look-back window in days (clamped to 1-90).
+        role_name: The agent role's name.
+        now: Current time, injectable for tests.
+        since: Don't look earlier than this.
+
+    Returns:
+        One dict per event: time, region, event, error and session.
+    """
     end = now or datetime.now(timezone.utc)
     start = end - timedelta(days=max(1, min(days, 90)))
     if since is not None:
@@ -54,6 +66,17 @@ def agent_write_events(cloudtrail: Any, days: int, role_name: str = AGENT_ROLE,
 
 def audit(client_for_region: Callable[[str], Any], regions: list[str], days: int,
           since: datetime | None = None) -> list[dict]:
+    """Collect the agent's write events across regions.
+
+    Args:
+        client_for_region: Returns a CloudTrail client for a region.
+        regions: Regions to check (duplicates ignored).
+        days: Look-back window in days.
+        since: Don't look earlier than this.
+
+    Returns:
+        The events, sorted by time.
+    """
     events = []
     for region in dict.fromkeys(regions):
         events += agent_write_events(client_for_region(region), days, since=since)
@@ -61,11 +84,27 @@ def audit(client_for_region: Callable[[str], Any], regions: list[str], days: int
 
 
 def split(events: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(succeeded, denied)."""
+    """(succeeded, denied).
+
+    Args:
+        events: Write events.
+
+    Returns:
+        A tuple of (succeeded events, denied events).
+    """
     return [e for e in events if not e["error"]], [e for e in events if e["error"]]
 
 
 def run_audit(days: int, since: datetime | None = None) -> int:
+    """Handle `optimizer audit-writes`: print the agent role's write calls.
+
+    Args:
+        days: Look-back window in days.
+        since: Don't look earlier than this.
+
+    Returns:
+        Exit code: 1 if any write succeeded, else 0.
+    """
     import boto3
 
     from optimizer.core.config import load_config

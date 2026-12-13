@@ -15,7 +15,17 @@ MAX_STACK_FILE_CHARS = 60_000
 
 
 def clone(owner: str, repo: str, branch: str, dest: Path) -> str:
-    """Shallow-clone `branch` into dest; return the commit SHA."""
+    """Shallow-clone `branch` into dest; return the commit SHA.
+
+    Args:
+        owner: GitHub owner.
+        repo: Repository name.
+        branch: Branch to clone.
+        dest: Destination directory.
+
+    Returns:
+        The commit SHA.
+    """
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")}
     env["GIT_TERMINAL_PROMPT"] = "0"  # never hang on a password prompt
     subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", branch,
@@ -26,13 +36,29 @@ def clone(owner: str, repo: str, branch: str, dest: Path) -> str:
 
 
 def copy_checkout(src: Path, dest: Path) -> Path:
-    """A scratch copy to edit, without .git or provider downloads."""
+    """A scratch copy to edit, without .git or provider downloads.
+
+    Args:
+        src: The clone.
+        dest: Where to put the copy.
+
+    Returns:
+        The copy's path.
+    """
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns(".git", ".terraform"), symlinks=True)
     return dest
 
 
 def stack_files(root: Path, stack: str) -> dict[str, str]:
-    """{repo-relative path: text} for every .tf file in the stack, sorted (stable prompt bytes)."""
+    """{repo-relative path: text} for every .tf file in the stack, sorted (stable prompt bytes).
+
+    Args:
+        root: Repo checkout root.
+        stack: Stack directory.
+
+    Returns:
+        Path -> file text.
+    """
     base = root / stack
     if not base.is_dir():
         return {}
@@ -45,4 +71,12 @@ def stack_files(root: Path, stack: str) -> dict[str, str]:
 
 
 def joined(files: dict[str, str]) -> str:
+    """Concatenate files' text in path order.
+
+    Args:
+        files: Path -> file text.
+
+    Returns:
+        All the text joined by newlines.
+    """
     return "\n".join(files[k] for k in sorted(files))

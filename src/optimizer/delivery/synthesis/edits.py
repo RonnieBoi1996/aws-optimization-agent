@@ -29,6 +29,17 @@ class Edit:
 
 
 def parse_edits(raw: object) -> list[Edit]:
+    """Validate the synthesizer's edit list.
+
+    Args:
+        raw: The `edits` value from the model's output.
+
+    Returns:
+        The parsed Edit list.
+
+    Raises:
+        EditError: If the shape is invalid.
+    """
     if not isinstance(raw, list) or not raw:
         raise EditError("edits must be a non-empty list")
     out = []
@@ -40,7 +51,16 @@ def parse_edits(raw: object) -> list[Edit]:
 
 
 def apply_edits(root: Path, stack: str, edits: list[Edit]) -> dict[str, tuple[str | None, str]]:
-    """Apply in order; return {path: (before or None if new, after)}. Raises EditError/PathRefused."""
+    """Apply in order; return {path: (before or None if new, after)}. Raises EditError/PathRefused.
+
+    Args:
+        root: Repo checkout root.
+        stack: Stack directory the edits must stay in.
+        edits: The edits to apply.
+
+    Returns:
+        Path -> (content before, or None if new; content after).
+    """
     changed: dict[str, tuple[str | None, str]] = {}
     for i, e in enumerate(edits):
         path = check_file(e.path, stack, root)
@@ -67,6 +87,14 @@ def apply_edits(root: Path, stack: str, edits: list[Edit]) -> dict[str, tuple[st
 
 
 def unified_diff(changed: dict[str, tuple[str | None, str]]) -> str:
+    """Build a unified diff of all changed files.
+
+    Args:
+        changed: Path -> (before or None, after), from apply_edits.
+
+    Returns:
+        The diff text.
+    """
     parts = []
     for path in sorted(changed):
         before, after = changed[path]

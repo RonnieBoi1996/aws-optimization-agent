@@ -18,6 +18,26 @@ T = Thresholds(max_p99_increase_ms=10, max_sla_headroom_fraction=0.25, max_laten
 
 def prop(pid="p1", arn=VOL, *, agent="cost", category="cost", saving=-5.0, p99=None, cur=None,
          affects=False, weakens=False, reversible=True, service="app", perms=(), kind="other"):
+    """Build a Proposal for rule tests.
+
+    Args:
+        pid: Proposal ID.
+        arn: Resource ARN.
+        agent: Agent name.
+        category: Proposal category.
+        saving: Monthly cost delta (negative is a saving).
+        p99: Estimated P99 change in ms.
+        cur: Current P99 in ms.
+        affects: Whether it affects availability.
+        weakens: Whether it weakens security.
+        reversible: Whether it can be reversed.
+        service: Service name.
+        perms: Permissions removed.
+        kind: Change kind.
+
+    Returns:
+        The Proposal.
+    """
     return Proposal(
         id=pid, agent=agent, run_id="r", service=service, iac_repo="repo", iac_path="stack",
         resource_arn=arn, category=category, change_kind=kind, change_summary="Change the thing please",
@@ -32,6 +52,16 @@ def prop(pid="p1", arn=VOL, *, agent="cost", category="cost", saving=-5.0, p99=N
 
 
 def rc(docs=None, tags=None, **app):
+    """Build a rule context with a high-criticality default and an `app` service.
+
+    Args:
+        docs: Doc path -> text.
+        tags: Resource ARN -> tags.
+        **app: Constraint fields for the app service.
+
+    Returns:
+        The RuleContext.
+    """
     app = {"owner": "team", "criticality": "medium", **app}
     return RuleContext(constraints={"_default": ServiceConstraints(owner="x", criticality="high"),
                                     "app": ServiceConstraints(**app)},
@@ -39,6 +69,15 @@ def rc(docs=None, tags=None, **app):
 
 
 def rule(p, ctx=None):
+    """Evaluate a proposal and return which rule decided it.
+
+    Args:
+        p: The proposal.
+        ctx: Rule context (default: rc()).
+
+    Returns:
+        A tuple of (rule, outcome).
+    """
     d = evaluate(p, ctx or rc())
     return d.rule, d.outcome
 
