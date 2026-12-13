@@ -25,6 +25,11 @@ def _fixture_context() -> str:
     # Deterministic filler, so the cached prefix is comfortably above the
     # minimum cacheable length (a few thousand tokens). Haiku is cheap, so this
     # costs a fraction of a cent.
+    """Build deterministic filler text long enough to be cacheable.
+
+    Returns:
+        The filler context.
+    """
     lines = [
         f"Fixture line {i:03d}: stable reference text used only to exceed the minimum "
         f"cacheable prompt length; service alpha, resource r-{i:03d}, criticality low."
@@ -34,6 +39,11 @@ def _fixture_context() -> str:
 
 
 def run_smoke() -> int:
+    """Call Haiku twice with the same prefix and check the second call reads the cache.
+
+    Returns:
+        Exit code: 0 if the cache was hit, 1 otherwise.
+    """
     setup_logging()
     config = load_config()
     run_id = new_run_id()

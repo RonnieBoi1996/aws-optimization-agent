@@ -33,15 +33,39 @@ class Run:
     events: list[dict] = field(default_factory=list)
 
     def kind(self, k: str) -> list[dict]:
+        """Get this run's events of one kind.
+
+        Args:
+            k: Event kind.
+
+        Returns:
+            The matching events, in order.
+        """
         return [e for e in self.events if e.get("kind") == k]
 
     @property
     def mode(self) -> str | None:
+        """The run's mode from its run_start event (e.g. live or replay).
+
+        Returns:
+            The mode, or None if the run never started.
+        """
         starts = self.kind("run_start")
         return starts[0].get("mode") if starts else None
 
 
 def load_runs(runs_dir: Path, days: int, include_replay: bool = False, now: datetime | None = None) -> list[Run]:
+    """Load the run logs from the last `days` days.
+
+    Args:
+        runs_dir: Directory with run JSONL logs.
+        days: How far back to look.
+        include_replay: Also include replay-eval runs.
+        now: Current time, injectable for tests.
+
+    Returns:
+        The runs, oldest first.
+    """
     since = (now or datetime.now(timezone.utc)) - timedelta(days=days)
     runs = []
     for path in sorted(runs_dir.glob("*.jsonl")):
@@ -58,16 +82,39 @@ def load_runs(runs_dir: Path, days: int, include_replay: bool = False, now: date
 
 
 def _pct(n: float, d: float) -> str:
+    """Format a ratio as "percent (n/d)".
+
+    Args:
+        n: Numerator.
+        d: Denominator.
+
+    Returns:
+        The text, or "n/a (0)" when d is 0.
+    """
     return f"{n / d:.0%} ({n:g}/{d:g})" if d else "n/a (0)"
 
 
 def _saving(delta: float) -> str:
-    """Cost deltas are negative for savings; show them the way people say them."""
+    """Cost deltas are negative for savings; show them the way people say them.
+
+    Args:
+        delta: Monthly cost delta in USD.
+
+    Returns:
+        Text such as "$3.20/month saved".
+    """
     return f"${-delta:,.2f}/month saved" if delta < 0 else f"${delta:,.2f}/month" if delta else "$0.00/month"
 
 
 def _status(run: Run) -> dict[str, str]:
-    """Final status per proposal, like graph._final_status, from the log."""
+    """Final status per proposal, like graph._final_status, from the log.
+
+    Args:
+        run: The run.
+
+    Returns:
+        Proposal ID -> approved, dropped, rejected, snoozed or pending.
+    """
     status = {d["proposal_id"]: {"approve": "approved", "drop": "dropped", "escalate": "pending"}[d["outcome"]]
               for d in run.kind("rule_decision")}
     for h in run.kind("human_decision"):
@@ -79,6 +126,15 @@ def _status(run: Run) -> dict[str, str]:
 
 
 def compute(runs: list[Run], realized: dict[str, float] | None = None) -> dict:
+    """Compute the report metrics over a set of runs.
+
+    Args:
+        runs: The runs.
+        realized: Proposal ID -> realized monthly USD delta, from runs/realized.yaml.
+
+    Returns:
+        Metric name -> values (failure rates, acceptance, savings, tokens and more).
+    """
     realized = realized or {}
     m: dict = {"runs": len(runs)}
 
@@ -147,7 +203,15 @@ def compute(runs: list[Run], realized: dict[str, float] | None = None) -> dict:
 
 def pipeline_outcomes(repos: list[str], gh=None) -> dict:
     """Per CI step (fmt, validate, tflint, checkov, plan, scope-guard): failures / runs,
-    over every PR from an optimizer/ branch."""
+    over every PR from an optimizer/ branch.
+
+    Args:
+        repos: Repositories (owner/name) to check.
+        gh: Function that calls a GitHub API path and returns JSON (defaults to `gh api`).
+
+    Returns:
+        CI step -> failure and run counts.
+    """
     gh = gh or (lambda path: json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True,
                                                          text=True).stdout))
     steps: dict[str, Counter] = defaultdict(Counter)
@@ -171,6 +235,17 @@ def pipeline_outcomes(repos: list[str], gh=None) -> dict:
 # --------------------------------------------------------------------------- #
 
 def render(m: dict, days: int, writes: dict | None, pipeline: dict | None) -> str:
+    """Format the report metrics as Markdown.
+
+    Args:
+        m: Metrics from compute.
+        days: Days the report covers.
+        writes: CloudTrail write-audit result, if run.
+        pipeline: CI step outcomes, if fetched.
+
+    Returns:
+        The Markdown report.
+    """
     L = [f"# Optimizer report: last {days} days", "", f"Runs: {m['runs']} (replay evals and tests excluded)", ""]
     rf = m["run_failures"]
     L += [f"1. **Run failure rate:** {_pct(rf['failed'], rf['total'])}; agent errors inside runs: {rf['agent_errors']}"]
@@ -208,6 +283,17 @@ def render(m: dict, days: int, writes: dict | None, pipeline: dict | None) -> st
 
 
 def run_report(days: int, github: bool, cloudtrail: bool, include_replay: bool = False) -> int:
+    """Handle `optimizer report`: compute, print and save the report.
+
+    Args:
+        days: How far back to look.
+        github: Include CI outcomes of the agent's PRs.
+        cloudtrail: Include a CloudTrail write audit.
+        include_replay: Include replay-eval runs.
+
+    Returns:
+        Exit code: 1 if the agent role made a successful write call, else 0.
+    """
     from optimizer.core.config import load_config
     config = load_config()
     runs_dir = config.resolve(config.paths.runs_dir)
@@ -245,7 +331,14 @@ def run_report(days: int, github: bool, cloudtrail: bool, include_replay: bool =
 
 def public_summary(runs_dir: Path) -> str:
     """For the public Actions log and job summary: numbers only. No ARNs, resource
-    names, account ID or reasons: everything else is in the sealed artifact."""
+    names, account ID or reasons: everything else is in the sealed artifact.
+
+    Args:
+        runs_dir: Directory with run JSONL logs.
+
+    Returns:
+        The counts-only Markdown summary of the newest run.
+    """
     logs = sorted(runs_dir.glob("*.jsonl"))
     if not logs:
         return "No run log was written (the run failed before it started; details are in the sealed artifact)."

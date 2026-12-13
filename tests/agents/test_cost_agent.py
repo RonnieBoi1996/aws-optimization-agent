@@ -25,6 +25,15 @@ from fakes import (ACCT, MANAGED_TAGS, NOW, VOL, FakeTagging, ScriptedClient, bl
 
 
 async def _loop(llm, task="t"):
+    """Run the cost agent's tool loop against the fake tools server.
+
+    Args:
+        llm: LLM wrapper (with a scripted client).
+        task: Task message.
+
+    Returns:
+        The loop result.
+    """
     from optimizer.agents.cost.agent import build_prefix
     srv = fake_tools_server()
     async with Client(srv) as client:
@@ -72,6 +81,11 @@ def test_bad_tool_arguments_come_back_as_error_not_crash(config):
 
 def test_cost_prefix_is_byte_identical_between_runs(config):
     async def tools():
+        """List the fake server's tools.
+
+        Returns:
+            The MCP tool definitions.
+        """
         async with Client(fake_tools_server()) as c:
             return (await c.list_tools()).tools
     t = asyncio.run(tools())
@@ -109,6 +123,16 @@ def test_do_not_touch_patterns():
 # ---- load_context + validate -------------------------------------------------
 
 def make_ctx(tmp_path, tag_map, **sandbox_constraints):
+    """Load a context with a high-criticality default and a sandbox service.
+
+    Args:
+        tmp_path: Directory for the context files.
+        tag_map: Resource ARN -> tags.
+        **sandbox_constraints: Constraints for the sandbox service.
+
+    Returns:
+        The LoadedContext.
+    """
     write_service(tmp_path, "_default", criticality="high")
     write_service(tmp_path, "sandbox", **sandbox_constraints)
     return load_context(tmp_path, tag_map)

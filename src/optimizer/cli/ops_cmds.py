@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 
 
 def add_parsers(sub) -> None:
+    """Register the operational commands (smoke, report, ledger, audit, seal and others).
+
+    Args:
+        sub: The argparse subparsers object to add to.
+    """
     sub.add_parser("smoke", help="Call Haiku twice and print prompt-cache stats")
     rep = sub.add_parser("report", help="The section-10 metrics over recent runs (runs/*.jsonl)")
     rep.add_argument("--days", type=int, default=30)
@@ -34,6 +39,15 @@ def add_parsers(sub) -> None:
 
 
 def handle(args, parser) -> int | None:
+    """Run one of the operational commands.
+
+    Args:
+        args: Parsed command-line arguments.
+        parser: The top-level parser, used to report usage errors.
+
+    Returns:
+        The exit code if this module handled the command, otherwise None.
+    """
     if args.command == "smoke":
         from optimizer.ops.smoke import run_smoke  # lazy: needs network + API key
         return run_smoke()

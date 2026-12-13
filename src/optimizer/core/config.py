@@ -123,11 +123,31 @@ class Config(_Strict):
     agents: list[Literal["cost", "iam", "latency"]] = Field(default=["cost", "iam", "latency"], min_length=1)
 
     def resolve(self, relative: str) -> Path:
-        """Turn a path from config (relative to the repo root) into an absolute path."""
+        """Turn a path from config (relative to the repo root) into an absolute path.
+
+        Args:
+            relative: Path relative to the repo root.
+
+        Returns:
+            The absolute path.
+        """
         return REPO_ROOT / relative
 
 
 def load_config(path: Path | None = None) -> Config:
+    """Load and validate config.yaml, taking the account ID from the environment.
+
+    Args:
+        path: Config file to load (defaults to config.yaml at the repo root).
+
+    Returns:
+        The validated Config.
+
+    Raises:
+        ValueError: If the file contains an account ID.
+        RuntimeError: If the account ID env var is not set.
+        pydantic.ValidationError: If the config is invalid.
+    """
     path = path or DEFAULT_CONFIG_PATH
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)  # safe_load: never execute YAML tags

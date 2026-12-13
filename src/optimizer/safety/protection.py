@@ -46,6 +46,14 @@ def protection_reason(arn: str, do_not_touch: list[str] | tuple[str, ...] = (),
 
     `tags` must be the resource's real tags (from tag:GetResources), never
     tags the model repeated back.
+
+    Args:
+        arn: Resource ARN.
+        do_not_touch: ARN patterns from the service's constraints.
+        tags: The resource's real tags.
+
+    Returns:
+        The reason it is protected, or None.
     """
     for pattern in OWN_IDENTITY_PATTERNS:
         if fnmatchcase(arn, pattern):

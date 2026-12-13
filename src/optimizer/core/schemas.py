@@ -74,6 +74,17 @@ class AgentProposal(_Strict):
     @field_validator("resource_arn")
     @classmethod
     def _looks_like_arn(cls, v: str) -> str:
+        """Validate that a field holds an AWS ARN.
+
+        Args:
+            v: The field value.
+
+        Returns:
+            The value, unchanged.
+
+        Raises:
+            ValueError: If it is not an AWS ARN.
+        """
         if not v.startswith("arn:aws:") or v.count(":") < 5:
             raise ValueError(f"not an AWS ARN: {v!r}")
         return v

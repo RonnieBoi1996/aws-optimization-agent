@@ -35,6 +35,18 @@ CHECKPOINT_DB = "checkpoints.sqlite"
 
 
 def _runtime(config: Config, run_id: str, synthesize: bool, gate: bool, workdir: Path) -> Runtime:
+    """Build the live runtime: verified AWS session, clients, LLM, run log and options.
+
+    Args:
+        config: Loaded optimizer config.
+        run_id: Run ID.
+        synthesize: Whether to create a synthesizer.
+        gate: Whether escalations go to a human.
+        workdir: Scratch directory for synthesis.
+
+    Returns:
+        The Runtime.
+    """
     session = agent_session(config.aws.region, config.aws.account_id)  # refuses non-agent identities
     run_log = RunLog(config.resolve(config.paths.runs_dir), run_id)
     rt = Runtime(config=config, llm=LLM(config, run_log=run_log), run_log=run_log,
@@ -58,7 +70,15 @@ def _runtime(config: Config, run_id: str, synthesize: bool, gate: bool, workdir:
 
 async def drive(rt: Runtime, run_id: str, start: dict | None, reviewer: Any, db: Path) -> dict | None:
     """Run (start given) or resume (start None) until the end or the next unanswered pause.
-    Returns the final state, or None if the run is paused."""
+    Returns the final state, or None if the run is paused.
+
+    Args:
+        rt: Runtime dependencies.
+        run_id: Run ID (the checkpoint thread).
+        start: Initial state for a new run, or None to resume.
+        reviewer: Answers escalations; None pauses at the first one.
+        db: SQLite checkpoint database.
+    """
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
     from langgraph.types import Command
 
@@ -71,6 +91,21 @@ async def drive(rt: Runtime, run_id: str, start: dict | None, reviewer: Any, db:
 
 
 async def _drive(rt, run_id, start, reviewer, db, AsyncSqliteSaver, Command, QuitForNow) -> dict | None:
+    """Run the graph against the SQLite checkpointer, answering pauses with the reviewer.
+
+    Args:
+        rt: Runtime dependencies.
+        run_id: Run ID.
+        start: Initial state, or None to resume.
+        reviewer: Answers escalations, or None.
+        db: SQLite checkpoint database.
+        AsyncSqliteSaver: The checkpointer class (imported lazily by the caller).
+        Command: LangGraph's Command class.
+        QuitForNow: Exception raised when the human chooses to decide later.
+
+    Returns:
+        The final state, or None if the run is paused.
+    """
     async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
         graph = build_graph(rt, checkpointer=saver)
         thread = {"configurable": {"thread_id": run_id}}
@@ -95,6 +130,15 @@ async def _drive(rt, run_id, start, reviewer, db, AsyncSqliteSaver, Command, Qui
 
 
 def _finish(config: Config, rt: Runtime, run_id: str, final: dict | None, waiting: int) -> None:
+    """Log and print the end of a run, or how to resume a paused one.
+
+    Args:
+        config: Loaded optimizer config.
+        rt: Runtime dependencies.
+        run_id: Run ID.
+        final: The final state, or None if paused.
+        waiting: Number of escalations waiting.
+    """
     if final is None:
         print(f"\nRun {run_id} is paused with decisions waiting for you ({waiting} escalated).\n"
               f"Resume it any time:  optimizer resume --run-id {run_id}")
@@ -116,7 +160,13 @@ def _finish(config: Config, rt: Runtime, run_id: str, final: dict | None, waitin
 
 
 def _open_prs(config: Config, run_id: str, final: dict) -> None:
-    """--no-dry-run: a PR for each APPROVED proposal whose change passed every check."""
+    """--no-dry-run: a PR for each APPROVED proposal whose change passed every check.
+
+    Args:
+        config: Loaded optimizer config.
+        run_id: Run ID.
+        final: The run's final state.
+    """
     ok = [c["proposal_id"] for c in final.get("changes", []) if c["status"] == "ok"]
     if not ok:
         print("\nNo approved changes to open as PRs.")
@@ -125,6 +175,14 @@ def _open_prs(config: Config, run_id: str, final: dict) -> None:
 
 
 def _reviewer(gate: bool):
+    """Pick the reviewer for the human gate.
+
+    Args:
+        gate: Whether the gate is on.
+
+    Returns:
+        A terminal reviewer if the gate is on and stdin is a terminal, otherwise None.
+    """
     from optimizer.arbitration.gate import CliReviewer
     # No terminal (cron, CI): don't hang waiting for input; pause and resume later.
     return CliReviewer() if gate and sys.stdin.isatty() else None
@@ -134,7 +192,17 @@ def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = Fal
                 agents: list[str] | None = None) -> str:
     """Run the graph once; return the run ID (out/<run_id>/).
 
-    agents: run only these (`--agents`); default is `agents` in config.yaml."""
+    agents: run only these (`--agents`); default is `agents` in config.yaml.
+
+    Args:
+        synthesize: Write Terraform changes for approved proposals.
+        gate: Ask a human about escalations.
+        open_prs: Open PRs for approved, checked changes (--no-dry-run).
+        agents: Agents to run; None means config.yaml's list.
+
+    Returns:
+        The run ID.
+    """
     setup_logging()
     setup_tracing()
     config = load_config()
@@ -166,6 +234,14 @@ def execute_run(synthesize: bool = True, gate: bool = True, open_prs: bool = Fal
 
 
 def resume_run(run_id: str) -> int:
+    """Continue a paused run, answering its waiting decisions.
+
+    Args:
+        run_id: Run ID.
+
+    Returns:
+        Exit code (0).
+    """
     setup_logging()
     setup_tracing()
     config = load_config()
@@ -188,10 +264,23 @@ def resume_run(run_id: str) -> int:
 
 
 def _read_state(run_id: str, db: Path) -> dict:
-    """The saved state of a run, without needing AWS or a model (no Runtime)."""
+    """The saved state of a run, without needing AWS or a model (no Runtime).
+
+    Args:
+        run_id: Run ID.
+        db: SQLite checkpoint database.
+
+    Returns:
+        The saved state values, or {} if there is none.
+    """
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     async def read() -> dict:
+        """Read the latest checkpoint for the run.
+
+        Returns:
+            The state values, or {}.
+        """
         async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
             tup = await saver.aget_tuple({"configurable": {"thread_id": run_id}})
             return dict(tup.checkpoint["channel_values"]) if tup else {}
@@ -199,6 +288,18 @@ def _read_state(run_id: str, db: Path) -> dict:
 
 
 def _saved_options(run_id: str, db: Path) -> dict:
+    """Get the options a saved run was started with.
+
+    Args:
+        run_id: Run ID.
+        db: SQLite checkpoint database.
+
+    Returns:
+        The options dict.
+
+    Raises:
+        RuntimeError: If the run isn't saved.
+    """
     state = _read_state(run_id, db)
     if not state:
         raise RuntimeError(f"no saved run {run_id} in {db}")
@@ -206,11 +307,25 @@ def _saved_options(run_id: str, db: Path) -> dict:
 
 
 def _waiting(config: Config, run_id: str, db: Path) -> int:
+    """Count a saved run's escalations.
+
+    Args:
+        config: Loaded optimizer config.
+        run_id: Run ID.
+        db: SQLite checkpoint database.
+
+    Returns:
+        The number of escalations.
+    """
     return len(_read_state(run_id, db).get("escalations", []))
 
 
 def _after_run(config: Config) -> None:
-    """Housekeeping that must never fail a run: remember decisions, refresh dashboards."""
+    """Housekeeping that must never fail a run: remember decisions, refresh dashboards.
+
+    Args:
+        config: Loaded optimizer config.
+    """
     if os.environ.get("GITHUB_ACTIONS") != "true":  # CI has no writer credentials, by design
         from optimizer.arbitration.ledger import auto_sync
         auto_sync(config)
@@ -218,7 +333,15 @@ def _after_run(config: Config) -> None:
 
 
 def open_pr(run_id: str, proposal_id: str) -> int:
-    """`optimizer pr`: publish one already-synthesized change (no model calls)."""
+    """`optimizer pr`: publish one already-synthesized change (no model calls).
+
+    Args:
+        run_id: Run ID.
+        proposal_id: Proposal to publish.
+
+    Returns:
+        Exit code (0).
+    """
     from optimizer.delivery.github.publisher import publish
     setup_logging()
     config = load_config()

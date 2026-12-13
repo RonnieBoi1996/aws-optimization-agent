@@ -32,6 +32,11 @@ class Stop(Exception):
 
 @pytest.fixture(autouse=True)
 def account(monkeypatch):
+    """Set a fake account ID for every test.
+
+    Args:
+        monkeypatch: pytest's monkeypatch fixture.
+    """
     monkeypatch.setenv("OPTIMIZER_AWS_ACCOUNT_ID", "111122223333")
 
 
@@ -39,6 +44,16 @@ def test_resume_uses_the_agents_the_run_started_with(monkeypatch):
     seen = {}
 
     def runtime(config, *a, **k):
+        """Record the agents the resumed run would use, then stop.
+
+        Args:
+            config: Config passed to the runtime.
+            *a: Ignored.
+            **k: Ignored.
+
+        Raises:
+            Stop: Always.
+        """
         seen["agents"] = list(config.agents)
         raise Stop
     monkeypatch.setattr(run_mod, "_saved_options", lambda run_id, db: {"synthesize": False, "agents": ["latency"]})
@@ -57,6 +72,18 @@ def test_execute_run_saves_the_agent_list_with_the_run(monkeypatch):
     seen = {}
 
     async def drive(rt, run_id, start, reviewer, db):
+        """Record the start state, then stop.
+
+        Args:
+            rt: Runtime (ignored).
+            run_id: Run ID (ignored).
+            start: Initial state.
+            reviewer: Reviewer (ignored).
+            db: Checkpoint DB (ignored).
+
+        Raises:
+            Stop: Always.
+        """
         seen["start"] = start
         raise Stop
     monkeypatch.setattr(run_mod, "_runtime", lambda config, *a, **k: NS(

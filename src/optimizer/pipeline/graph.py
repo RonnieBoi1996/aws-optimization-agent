@@ -94,6 +94,14 @@ class Runtime:
 
 
 def _ctx_from_state(state: RunState) -> LoadedContext:
+    """Rebuild the loaded context from the checkpointed state.
+
+    Args:
+        state: The run state.
+
+    Returns:
+        The LoadedContext.
+    """
     services = {name: ServiceContext(name, ServiceConstraints.model_validate(c))
                 for name, c in state["constraints"].items()}
     return LoadedContext(tag_map=state["tag_map"], services=services, context_text=state["context_text"])
@@ -103,6 +111,15 @@ AGENT_RUNNERS = {"cost": run_cost_agent, "iam": run_iam_agent, "latency": run_la
 
 
 def _rule_context(cfg: Config, state: RunState):
+    """Build the rule engine's context: constraints, docs, tags and the ledger.
+
+    Args:
+        cfg: Loaded optimizer config.
+        state: The run state.
+
+    Returns:
+        The RuleContext.
+    """
     from optimizer.arbitration.rules import RuleContext
     ctx = load_context(cfg.resolve(cfg.paths.context_dir), state["tag_map"])
     docs = {f"context/{name}/{rel}": text for name, svc in ctx.services.items() for rel, text in svc.docs.items()}
@@ -113,6 +130,15 @@ def _rule_context(cfg: Config, state: RunState):
 
 
 def _final_status(decisions: list[dict], human: list[dict]) -> dict[str, str]:
+    """Combine rule outcomes and human answers into each proposal's final status.
+
+    Args:
+        decisions: Rule decisions.
+        human: Human answers.
+
+    Returns:
+        Proposal ID -> approved, dropped, rejected, snoozed or pending.
+    """
     status = {d["proposal_id"]: {"approve": "approved", "drop": "dropped", "escalate": "pending"}[d["outcome"]]
               for d in decisions}
     for h in human:
@@ -125,6 +151,16 @@ def _final_status(decisions: list[dict], human: list[dict]) -> dict[str, str]:
 
 
 def build_graph(rt: Runtime, checkpointer: Any = None):
+    """Build the LangGraph workflow: load context, agents, validate, conflicts, rules,
+    human gate, synthesize, write output.
+
+    Args:
+        rt: Runtime dependencies (LLM, clients, MCP servers, run log, options).
+        checkpointer: LangGraph checkpointer, needed for the human gate's interrupt().
+
+    Returns:
+        The compiled graph.
+    """
     from langgraph.types import interrupt
 
     from optimizer.arbitration.conflicts import Conflict, detect_conflicts
@@ -135,6 +171,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("load_context")
     def node_load_context(state: RunState) -> RunState:
+        """Load tags, service constraints and the ledger into the state.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with tag map, context text, constraints and ledger data.
+        """
         if rt.tag_map is not None:
             tag_map = rt.tag_map
         else:
@@ -176,8 +220,24 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
                 "constraints": {n: s.constraints.model_dump(mode="json") for n, s in ctx.services.items()}}
 
     def agent_node(agent: str):
+        """Create the graph node that runs one agent.
+
+        Args:
+            agent: Agent name.
+
+        Returns:
+            The async node function.
+        """
         @traced_node(f"{agent}_agent")
         async def node(state: RunState) -> RunState:
+            """Run the agent and record its raw output; an agent error doesn't stop the run.
+
+            Args:
+                state: The current run state.
+
+            Returns:
+                State update with this agent's result.
+            """
             started = time.monotonic()
             try:
                 result = await AGENT_RUNNERS[agent](llm=rt.llm, config=cfg, run_id=state["run_id"],
@@ -200,6 +260,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("validate")
     def node_validate(state: RunState) -> RunState:
+        """Validate every agent's proposals against the schema, context and live resources.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with proposals, unmanaged findings and rejected proposals.
+        """
         ctx = _ctx_from_state(state)
         proposals, unmanaged, rejected = [], [], []
         for agent, res in sorted(state.get("agent_results", {}).items()):
@@ -218,10 +286,26 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
                 "rejected": [r.model_dump(mode="json") for r in rejected]}
 
     def proposals_of(state: RunState) -> list[Proposal]:
+        """Parse the state's proposals back into models.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            The proposals.
+        """
         return [Proposal.model_validate(p) for p in state["proposals"]]
 
     @traced_node("conflict_detect")
     def node_conflicts(state: RunState) -> RunState:
+        """Detect and log conflicts between proposals.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with the conflicts.
+        """
         conflicts = [c.__dict__ for c in detect_conflicts(proposals_of(state))]
         for c in conflicts:
             rt.run_log.event("conflict", **c)
@@ -229,6 +313,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("rule_engine")
     def node_rules(state: RunState) -> RunState:
+        """Run the rule engine and log each decision.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with decisions and escalations.
+        """
         decisions, escalations = decide_all(proposals_of(state), [Conflict(**c) for c in state["conflicts"]],
                                             _rule_context(cfg, state))
         for d in decisions:
@@ -238,6 +330,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("human_gate")
     def node_gate(state: RunState) -> RunState:
+        """Ask the human about each escalation (pausing via interrupt()), then set final statuses.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with human answers and final statuses.
+        """
         human = []
         if rt.gate:
             props = {p["id"]: p for p in state["proposals"]}
@@ -262,6 +362,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("synthesize")
     async def node_synthesize(state: RunState) -> RunState:
+        """Write Terraform changes for approved proposals, up to the per-run limit.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with the synthesis results.
+        """
         if rt.synthesizer is None:
             return {"changes": []}
         from optimizer.delivery.synthesis.synthesizer import write_change  # lazy: only runs that synthesize need it
@@ -290,6 +398,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     @traced_node("write_output")
     def node_write_output(state: RunState) -> RunState:
+        """Write the run's outputs to out/<run_id>/.
+
+        Args:
+            state: The current run state.
+
+        Returns:
+            State update with the output folder and the agents' stop reasons.
+        """
         results = state.get("agent_results", {})
         stops = ", ".join(f"{a}: {r['stop']}" for a, r in sorted(results.items())) or "?"
         skipped = [s | {"agent": a} for a, r in sorted(results.items()) for s in r["skipped"]]

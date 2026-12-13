@@ -18,18 +18,41 @@ TOOLS = (
 
 
 def _prefix(service="checkout"):
+    """Build a prompt prefix with fixed tools, system prompt and one context block.
+
+    Args:
+        service: Service named in the context path.
+
+    Returns:
+        The PromptPrefix.
+    """
     return PromptPrefix(tools=TOOLS, system="You are the Cost agent.",
                         context=untrusted_block(f"context/{service}/constraints.yaml", "owner: team-a\nsla_p99_ms: 200"))
 
 
 def _cached_prefix_bytes(request: dict) -> bytes:
-    """Everything up to and including breakpoint 2: tools, system, context block."""
+    """Everything up to and including breakpoint 2: tools, system, context block.
+
+    Args:
+        request: Request kwargs from build_request.
+
+    Returns:
+        The cached part, serialized.
+    """
     stable = {"tools": request["tools"], "system": request["system"],
               "context": request["messages"][0]["content"][0]}
     return json.dumps(stable, sort_keys=False).encode()
 
 
 def _count_breakpoints(obj) -> int:
+    """Count cache_control markers anywhere in a request.
+
+    Args:
+        obj: Request (or part of one).
+
+    Returns:
+        The number of breakpoints.
+    """
     if isinstance(obj, dict):
         return ("cache_control" in obj) + sum(_count_breakpoints(v) for v in obj.values())
     if isinstance(obj, list):
@@ -39,6 +62,11 @@ def _count_breakpoints(obj) -> int:
 
 @pytest.fixture
 def config():
+    """The real config.yaml.
+
+    Returns:
+        The Config.
+    """
     return load_config()
 
 
@@ -82,9 +110,23 @@ def test_different_service_changes_only_context(config):
 
 class _FakeMessages:
     def __init__(self, recorder, beta):
+        """Fake messages API that records requests.
+
+        Args:
+            recorder: List that receives each request.
+            beta: Whether this is the beta namespace.
+        """
         self.recorder, self.beta = recorder, beta
 
     def create(self, **kwargs):
+        """Record the request and return a fixed response with cache usage.
+
+        Args:
+            **kwargs: Request kwargs.
+
+        Returns:
+            The fake message.
+        """
         self.recorder.append({"beta": self.beta, **kwargs})
         usage = SimpleNamespace(input_tokens=100, cache_creation_input_tokens=1000,
                                 cache_read_input_tokens=3000, output_tokens=50)
@@ -94,6 +136,7 @@ class _FakeMessages:
 
 class _FakeClient:
     def __init__(self):
+        """Fake Anthropic client whose regular and beta calls share one log."""
         self.calls = []
         self.messages = _FakeMessages(self.calls, beta=False)
         self.beta = SimpleNamespace(messages=_FakeMessages(self.calls, beta=True))

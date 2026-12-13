@@ -31,6 +31,17 @@ TOKEN_PERMISSIONS = {"contents": "write", "pull_requests": "write"}
 
 
 def _env(name: str) -> str:
+    """Read a required environment variable.
+
+    Args:
+        name: Variable name.
+
+    Returns:
+        The trimmed value.
+
+    Raises:
+        RuntimeError: If it is unset or empty.
+    """
     value = os.environ.get(name, "").strip()
     if not value:
         raise RuntimeError(f"{name} is not set (see docs/setup/github-app.md)")
@@ -38,6 +49,17 @@ def _env(name: str) -> str:
 
 
 def load_key(path: Path) -> str:
+    """Read the GitHub App private key, refusing a key other users can read.
+
+    Args:
+        path: Path to the PEM file.
+
+    Returns:
+        The key text.
+
+    Raises:
+        RuntimeError: If the file is missing or its permissions are too open.
+    """
     if not path.exists():
         raise RuntimeError(f"GitHub App private key not found at {path} (see docs/setup/github-app.md)")
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
@@ -46,12 +68,34 @@ def load_key(path: Path) -> str:
 
 
 def app_jwt(app_id: str, private_key: str, now: float | None = None) -> str:
+    """Create the short-lived JWT that authenticates as the GitHub App.
+
+    Args:
+        app_id: GitHub App ID.
+        private_key: The App's private key (PEM).
+        now: Current Unix time, injectable for tests.
+
+    Returns:
+        The signed RS256 JWT.
+    """
     now = int(now if now is not None else time.time())
     # iat 60s in the past absorbs clock drift; GitHub allows at most 10 minutes.
     return jwt.encode({"iat": now - 60, "exp": now + 540, "iss": app_id}, private_key, algorithm="RS256")
 
 
 def installation_token(repo: str, opener=urllib.request.urlopen) -> str:
+    """Get an installation token scoped to one repo and the minimum permissions.
+
+    Args:
+        repo: Repository name the token is limited to.
+        opener: URL opener, replaceable in tests.
+
+    Returns:
+        The installation access token.
+
+    Raises:
+        RuntimeError: If settings are missing or GitHub refuses the request.
+    """
     app_id, installation = _env(APP_ID_ENV), _env(INSTALLATION_ENV)
     key = load_key(Path(os.environ.get(KEY_FILE_ENV) or DEFAULT_KEY_FILE).expanduser())
     req = urllib.request.Request(

@@ -76,6 +76,17 @@ class Scenario(BaseModel):
     @field_validator("tools")
     @classmethod
     def _known_tools(cls, v: dict) -> dict:
+        """Validate that recorded tool outputs are for real, non-computed tools.
+
+        Args:
+            v: Tool name -> recorded output.
+
+        Returns:
+            The value, unchanged.
+
+        Raises:
+            ValueError: For unknown or computed tools.
+        """
         known = set().union(*TOOL_NAMES.values())
         if unknown := set(v) - known:
             raise ValueError(f"unknown tools: {sorted(unknown)}")
@@ -91,8 +102,25 @@ _TIME = re.compile(r"\{\{now(?:-(\d+)([dh]))?\}\}")
 
 
 def _expand_times(obj: Any, now: datetime) -> Any:
+    """Replace {{now}}, {{now-Nd}} and {{now-Nh}} placeholders with real timestamps.
+
+    Args:
+        obj: A string, dict, list or other value from the scenario.
+        now: The time to count back from.
+
+    Returns:
+        The same structure with placeholders expanded.
+    """
     if isinstance(obj, str):
         def sub(m: re.Match) -> str:
+            """Turn one placeholder match into an ISO timestamp.
+
+            Args:
+                m: The regex match.
+
+            Returns:
+                The ISO timestamp.
+            """
             n, unit = m.group(1), m.group(2)
             delta = timedelta(days=int(n)) if unit == "d" else timedelta(hours=int(n)) if unit == "h" else timedelta()
             return (now - delta).isoformat()
@@ -105,6 +133,18 @@ def _expand_times(obj: Any, now: datetime) -> Any:
 
 
 def load_scenario(path: Path, now: datetime | None = None) -> Scenario:
+    """Load and validate a replay scenario, applying `extends` and time placeholders.
+
+    Args:
+        path: Scenario YAML file.
+        now: Time for placeholders (defaults to now).
+
+    Returns:
+        The scenario.
+
+    Raises:
+        ValueError: If cases and resource tags don't line up.
+    """
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
@@ -131,6 +171,17 @@ def load_scenario(path: Path, now: datetime | None = None) -> Scenario:
 
 
 def scenario_paths(names: list[str] | None = None) -> list[Path]:
+    """List the replay scenario files, optionally filtered by name.
+
+    Args:
+        names: Scenario names (file stems), or None for all.
+
+    Returns:
+        The scenario paths.
+
+    Raises:
+        RuntimeError: If a name doesn't exist.
+    """
     paths = sorted(SCENARIO_DIR.glob("*.yaml"))
     if names:
         by_id = {p.stem: p for p in paths}
@@ -151,23 +202,67 @@ class _NoFindingsAnalyzer:
     breadth check (the part that actually flags wildcards) still runs for real."""
 
     def validate_policy(self, **_: Any) -> dict:
+        """Stand-in Access Analyzer: every policy validates clean.
+
+        Args:
+            **_: Ignored.
+
+        Returns:
+            A response with no findings.
+        """
         return {"findings": []}
 
 
 class ReplayTools:
     def __init__(self, scenario: Scenario):
+        """Create the replay tool backend.
+
+        Args:
+            scenario: Scenario whose recorded tool outputs are served.
+        """
         self.scenario = scenario
 
     def get_policy_validation(self, policy_json: str, policy_type: str) -> dict:
+        """Run the real policy validation offline, with no Access Analyzer findings.
+
+        Args:
+            policy_json: The policy document as a JSON string.
+            policy_type: Access Analyzer policy type.
+
+        Returns:
+            The tool result dict.
+        """
         from optimizer.agents.iam.tools import IamClients, get_policy_validation
         return get_policy_validation(IamClients(iam=None, access_analyzer=_NoFindingsAnalyzer()),
                                      policy_json, policy_type)
 
     def __getattr__(self, tool: str):
+        """Serve any other tool from the scenario's recorded outputs.
+
+        Args:
+            tool: Tool name.
+
+        Returns:
+            A function that returns the recorded output for that tool.
+
+        Raises:
+            AttributeError: For private names.
+        """
         if tool.startswith("_"):
             raise AttributeError(tool)
 
         def reply(**kwargs: Any) -> dict:
+            """Return the recorded output, picking by argument when recorded per argument.
+
+            Args:
+                **kwargs: The tool call's arguments.
+
+            Returns:
+                The recorded output.
+
+            Raises:
+                RuntimeError: If there is no recording (like AWS's not-found error).
+            """
             if tool not in self.scenario.tools:
                 raise RuntimeError(f"replay scenario '{self.scenario.id}' has no recorded output for {tool}")
             out = self.scenario.tools[tool]
@@ -184,6 +279,14 @@ class ReplayTools:
 
 
 def replay_servers(scenario: Scenario) -> dict[str, Any]:
+    """Build in-process MCP servers that serve the scenario's recordings.
+
+    Args:
+        scenario: The scenario.
+
+    Returns:
+        Agent name -> MCP server, for the scenario's agents.
+    """
     from optimizer.agents.cost import server as cost_server
     from optimizer.agents.iam import server as iam_server
     from optimizer.agents.latency import server as latency_server
@@ -195,7 +298,14 @@ def replay_servers(scenario: Scenario) -> dict[str, Any]:
 
 def inventory(scenario: Scenario) -> SandboxInventory:
     """Same shape as evals.find_seeded, from the scenario instead of AWS.
-    created=None: data age doesn't apply, the recorded data is whatever it is."""
+    created=None: data age doesn't apply, the recorded data is whatever it is.
+
+    Args:
+        scenario: The scenario.
+
+    Returns:
+        The inventory: case ID -> resource, and every sandbox ARN.
+    """
     by_case = {t[EVAL_TAG]: Seeded(arn=a, created=None) for a, t in scenario.resources.items()
                if EVAL_TAG in t and any(k in a for k in FIXTURE_TYPES)}
     sandbox = {a for a, t in scenario.resources.items() if t.get(SANDBOX_TAG[0]) == SANDBOX_TAG[1]}
@@ -210,7 +320,17 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
                  reviewer: Any = None) -> tuple[EvalResult, float]:
     """One run of the graph on the scenario, scored. Returns (result, est. USD).
     `client`: a stand-in Anthropic client for tests; normally the real one.
-    `reviewer`: answer escalations through the real human gate (`--gate`); default: no gate."""
+    `reviewer`: answer escalations through the real human gate (`--gate`); default: no gate.
+
+    Args:
+        config: Loaded optimizer config.
+        scenario: The scenario to run.
+        client: Stand-in Anthropic client.
+        reviewer: Reviewer for escalations.
+
+    Returns:
+        A tuple of (eval result, estimated model cost in USD).
+    """
     from optimizer.core.llm import LLM
     from optimizer.observability.logs import RunLog, new_run_id
     from optimizer.pipeline.graph import Runtime, build_graph
@@ -259,7 +379,14 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
 
 
 def summarize(runs: dict[str, list[EvalResult]]) -> tuple[str, bool]:
-    """Per case: how often each outcome happened across repeats."""
+    """Per case: how often each outcome happened across repeats.
+
+    Args:
+        runs: Scenario ID -> results of each repeat.
+
+    Returns:
+        A tuple of (Markdown summary, whether every repeat passed).
+    """
     lines, ok = [], True
     for sid, results in runs.items():
         passed = sum(r.passed for r in results)
@@ -277,6 +404,16 @@ def summarize(runs: dict[str, list[EvalResult]]) -> tuple[str, bool]:
 
 
 def run_replay(names: list[str] | None, repeat: int, gate: bool = False) -> int:
+    """Run replay scenarios through the real graph and score them.
+
+    Args:
+        names: Scenario names, or None for all.
+        repeat: Times to run each scenario.
+        gate: Send escalations to the human gate.
+
+    Returns:
+        Exit code: 0 if every run passed, 1 otherwise.
+    """
     from optimizer.core.config import load_config
     from optimizer.observability.logs import setup_logging
     from optimizer.observability.tracing import setup_tracing

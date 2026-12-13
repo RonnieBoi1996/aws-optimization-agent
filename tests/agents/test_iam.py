@@ -26,6 +26,14 @@ ROLE = f"arn:aws:iam::{ACCT}:role/workload/sandbox-reports-reader"
 # ---- breadth analysis (pure) ------------------------------------------------------
 
 def issues(doc):
+    """Get the set of issue kinds analyze_policy finds in a policy.
+
+    Args:
+        doc: Policy document.
+
+    Returns:
+        The issue names.
+    """
     return {f["issue"] for f in analyze_policy(doc)}
 
 
@@ -52,6 +60,11 @@ def test_aws_managed_identities_are_protected():
 # ---- IAM tools on moto --------------------------------------------------------------
 
 def make_roles(iam):
+    """Create test roles in moto: a workload role with s3:* plus roles the tools must skip.
+
+    Args:
+        iam: moto IAM client.
+    """
     trust = json.dumps({"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRole",
                                                                 "Principal": {"Service": "ec2.amazonaws.com"}}]})
     iam.create_role(RoleName="sandbox-reports-reader", Path="/workload/", AssumeRolePolicyDocument=trust,
@@ -89,13 +102,39 @@ def test_unused_permissions_is_off_unless_enabled():
 def test_unused_permissions_summarizes_findings():
     class FakeAA:
         def list_analyzers(self, type):
+            """Return one active analyzer.
+
+            Args:
+                type: Analyzer type (ignored).
+
+            Returns:
+                A ListAnalyzers-shaped response.
+            """
             return {"analyzers": [{"arn": "an", "status": "ACTIVE"}]}
 
         def list_findings_v2(self, analyzerArn, filter):
+            """Return one finding, checking it was filtered to the role.
+
+            Args:
+                analyzerArn: Analyzer ARN (ignored).
+                filter: Finding filter.
+
+            Returns:
+                A ListFindingsV2-shaped response.
+            """
             assert filter["resource"] == {"eq": [ROLE]}
             return {"findings": [{"id": "f1"}]}
 
         def get_finding_v2(self, analyzerArn, id):
+            """Return an unused s3:DeleteBucket permission.
+
+            Args:
+                analyzerArn: Analyzer ARN (ignored).
+                id: Finding ID (ignored).
+
+            Returns:
+                A GetFindingV2-shaped response.
+            """
             return {"findingDetails": [{"unusedPermissionDetails": {
                 "serviceNamespace": "s3", "actions": [{"action": "s3:DeleteBucket"}]}}]}
 
@@ -107,6 +146,15 @@ def test_unused_permissions_summarizes_findings():
 def test_policy_validation_combines_access_analyzer_and_breadth():
     class FakeAA:
         def validate_policy(self, policyDocument, policyType):
+            """Return one Access Analyzer suggestion.
+
+            Args:
+                policyDocument: Policy JSON (ignored).
+                policyType: Policy type (ignored).
+
+            Returns:
+                A ValidatePolicy-shaped response.
+            """
             return {"findings": [{"findingType": "SUGGESTION", "issueCode": "EMPTY_ARRAY_RESOURCE",
                                   "findingDetails": "x"}]}
 
@@ -131,16 +179,31 @@ def test_iam_prefix_is_byte_identical_and_has_nothing_volatile(config):
 # ---- both agents through the graph -------------------------------------------------
 
 def fake_iam_server() -> MCPServer:
+    """Build a small in-process IAM MCP server with canned results.
+
+    Returns:
+        The MCP server.
+    """
     srv = MCPServer("fake-iam")
 
     @srv.tool(description="roles")
     def list_roles_summary() -> dict:
+        """Fake tool: one role.
+
+        Returns:
+            A canned tool result.
+        """
         return {"roles": [{"arn": ROLE}]}
 
     return srv
 
 
 def iam_proposal():
+    """Build a valid IAM proposal dict that narrows s3:*.
+
+    Returns:
+        The proposal dict.
+    """
     p = proposal(arn=ROLE, category="security", change_kind="narrow_permissions", requires_snapshot=False,
                  change_summary="Replace s3:* on * with s3:GetObject and s3:ListBucket on the templates bucket",
                  estimated_impact={"monthly_cost_delta_usd": 0, "permissions_removed": ["s3:*"]})
@@ -150,6 +213,9 @@ def iam_proposal():
 class RoutingClient:
     """One fake Anthropic client for two agents running in parallel: picks the script by tool names."""
     def __init__(self):
+        """Fake Anthropic client that sends each request to the cost or IAM script,
+        depending on which agent's tools it carries.
+        """
         self.scripts = {"cost": script_happy(), "iam": [
             msg(block("tool_use", id="i1", name="list_roles_summary", input={})),
             msg(block("tool_use", id="i2", name=SUBMIT_TOOL_NAME, input={"proposals": [iam_proposal()]}))]}
@@ -169,9 +235,25 @@ def test_graph_runs_cost_and_iam_in_parallel(config, tmp_path):
 
     class Iam:  # role tags come from IAM, not the tagging API
         def get_paginator(self, name):
+            """Fake IAM paginator with one workload role.
+
+            Args:
+                name: Operation name (ignored).
+
+            Returns:
+                An object with a `paginate` method.
+            """
             return SimpleNamespace(paginate=lambda: [{"Roles": [{"Path": "/workload/", "RoleName": "r", "Arn": ROLE}]}])
 
         def list_role_tags(self, RoleName):
+            """Return the role's service and IaC tags.
+
+            Args:
+                RoleName: Role name (ignored).
+
+            Returns:
+                A ListRoleTags-shaped response.
+            """
             return {"Tags": [{"Key": "service", "Value": "sandbox-reports"}, {"Key": "iac_repo", "Value": "aws-optimization-agent"},
                              {"Key": "iac_stack", "Value": "sandbox"}]}
 

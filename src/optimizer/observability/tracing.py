@@ -23,12 +23,24 @@ _run_log: Any = None  # the RunLog spans are written to; set per run
 
 
 def attach_run_log(run_log: Any) -> None:
-    """Send finished spans to this run's log (call when a run starts or resumes)."""
+    """Send finished spans to this run's log (call when a run starts or resumes).
+
+    Args:
+        run_log: The run's RunLog, or None to stop recording.
+    """
     global _run_log
     _run_log = run_log
 
 
 def _span_record(span) -> dict:
+    """Convert a finished span into a run-log event.
+
+    Args:
+        span: A finished OpenTelemetry span.
+
+    Returns:
+        The span's name, IDs, timing and attributes.
+    """
     ctx = span.get_span_context()
     return {"name": span.name, "trace_id": f"{ctx.trace_id:032x}", "span_id": f"{ctx.span_id:016x}",
             "parent_id": f"{span.parent.span_id:016x}" if span.parent else None,
@@ -38,7 +50,10 @@ def _span_record(span) -> dict:
 
 
 def setup_tracing() -> None:
-    """Install the SDK once per process. Without it spans are free no-ops (tests)."""
+    """Install the SDK once per process. Without it spans are free no-ops (tests).
+
+
+    """
     global _configured
     if _configured:
         return
@@ -46,6 +61,11 @@ def setup_tracing() -> None:
 
     class RunLogSpans(SpanProcessor):
         def on_end(self, span) -> None:  # runs on whichever thread ended the span
+            """Write a finished span to the current run log, if any.
+
+            Args:
+                span: The finished span.
+            """
             if _run_log is not None:
                 _run_log.event("span", **_span_record(span))
 
@@ -62,17 +82,50 @@ tracer = trace.get_tracer("optimizer")
 
 
 def traced_node(name: str):
-    """Decorator: wrap a (sync or async) graph node in a span named node.<name>."""
+    """Decorator: wrap a (sync or async) graph node in a span named node.<name>.
+
+    Args:
+        name: Node name used in the span name.
+
+    Returns:
+        The decorator.
+    """
     def deco(fn):
+        """Wrap a function in the node span.
+
+        Args:
+            fn: The node function.
+
+        Returns:
+            The wrapped function.
+        """
         if inspect.iscoroutinefunction(fn):
             @functools.wraps(fn)
             async def a(*args, **kwargs):
+                """Run the async node inside its span.
+
+                Args:
+                    *args: Passed to the node.
+                    **kwargs: Passed to the node.
+
+                Returns:
+                    The node's result.
+                """
                 with tracer.start_as_current_span(f"node.{name}"):
                     return await fn(*args, **kwargs)
             return a
 
         @functools.wraps(fn)
         def s(*args, **kwargs):
+            """Run the sync node inside its span.
+
+            Args:
+                *args: Passed to the node.
+                **kwargs: Passed to the node.
+
+            Returns:
+                The node's result.
+            """
             with tracer.start_as_current_span(f"node.{name}"):
                 return fn(*args, **kwargs)
         return s

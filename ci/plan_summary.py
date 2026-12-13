@@ -17,7 +17,14 @@ ACTION_ORDER = ("create", "update", "replace", "delete")
 
 
 def normalize(actions: list[str]) -> str | None:
-    """Map Terraform's action lists to one word. None = nothing changes."""
+    """Map Terraform's action lists to one word. None = nothing changes.
+
+    Args:
+        actions: Terraform's action list for a resource.
+
+    Returns:
+        create, update, delete or replace, or None.
+    """
     a = list(actions)
     if a in (["no-op"], ["read"]):
         return None
@@ -29,6 +36,14 @@ def normalize(actions: list[str]) -> str | None:
 
 
 def summarize(plan: dict) -> dict:
+    """Summarize a Terraform JSON plan into changed addresses and action counts.
+
+    Args:
+        plan: Output of `terraform show -json`.
+
+    Returns:
+        The summary: format version, changes and counts per action.
+    """
     changes = []
     for rc in plan.get("resource_changes", []):
         action = normalize(rc["change"]["actions"])
@@ -41,6 +56,11 @@ def summarize(plan: dict) -> dict:
 
 
 def main() -> int:
+    """Read a JSON plan on stdin and print its summary.
+
+    Returns:
+        Exit code (0).
+    """
     print(json.dumps(summarize(json.load(sys.stdin)), indent=2))
     return 0
 

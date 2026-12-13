@@ -20,6 +20,14 @@ GROUPS = (run_cmds, eval_cmds, ops_cmds)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entry point for the `optimizer` command: parse arguments and dispatch to a command group.
+
+    Args:
+        argv: Command-line arguments (defaults to sys.argv).
+
+    Returns:
+        The process exit code.
+    """
     parser = argparse.ArgumentParser(prog="optimizer")
     sub = parser.add_subparsers(dest="command", required=True)
     for group in GROUPS:

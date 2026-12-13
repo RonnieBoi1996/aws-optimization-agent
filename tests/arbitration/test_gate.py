@@ -22,6 +22,11 @@ READER = "arn:aws:iam::111122223333:role/workload/sandbox-reports-reader"
 
 
 def iam_proposal():
+    """Build an IAM proposal that narrows the reports reader's s3:*.
+
+    Returns:
+        The proposal dict.
+    """
     return proposal(READER, category="security", change_kind="narrow_permissions", requires_snapshot=False,
                     change_summary="Narrow reports-access to ListBucket + GetObject on one bucket",
                     estimated_impact={"monthly_cost_delta_usd": 0, "permissions_removed": ["s3:*"]},
@@ -31,6 +36,9 @@ def iam_proposal():
 class OneRunClient:
     """Exactly one run's worth of scripted answers: a second agent run would crash (IndexError)."""
     def __init__(self):
+        """Fake Anthropic client that sends each request to the cost or IAM script,
+        depending on which agent's tools it carries.
+        """
         self.scripts = {
             "cost": [msg(block("tool_use", id="c1", name="get_unattached_ebs", input={})),
                      msg(block("tool_use", id="c2", name=SUBMIT_TOOL_NAME, input={"proposals": [proposal(DATA_VOL)]}))],
@@ -44,6 +52,17 @@ class OneRunClient:
 
 
 def runtime(config, sc, client, run_id):
+    """Build a replay runtime with the human gate on.
+
+    Args:
+        config: Test config.
+        sc: Replay scenario.
+        client: Fake Anthropic client.
+        run_id: Run ID.
+
+    Returns:
+        The Runtime.
+    """
     cfg = config.model_copy(update={"aws": config.aws.model_copy(update={"account_id": sc.account_id})})
     log = RunLog(cfg.resolve(cfg.paths.runs_dir), run_id)
     return Runtime(config=cfg, llm=LLM(cfg, run_log=log, client=client), run_log=log, tagging=None,
@@ -53,9 +72,25 @@ def runtime(config, sc, client, run_id):
 
 class Scripted:
     def __init__(self, *answers):
+        """Fake reviewer that gives scripted answers.
+
+        Args:
+            *answers: Choices to give in order; "quit" means decide later.
+        """
         self.answers, self.briefs = list(answers), []
 
     def ask(self, brief):
+        """Record the brief and give the next scripted answer.
+
+        Args:
+            brief: The escalation brief.
+
+        Returns:
+            The answer.
+
+        Raises:
+            QuitForNow: When the scripted answer is "quit".
+        """
         self.briefs.append(brief)
         a = self.answers.pop(0)
         if a == "quit":

@@ -33,7 +33,17 @@ OAEP = padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashe
 
 
 def keygen(path: Path = DEFAULT_KEY) -> str:
-    """Create the private key file (mode 600) and return the public key (PEM text)."""
+    """Create the private key file (mode 600) and return the public key (PEM text).
+
+    Args:
+        path: Where to write the private key.
+
+    Returns:
+        The public key PEM.
+
+    Raises:
+        RuntimeError: If the key file already exists.
+    """
     if path.exists():
         raise RuntimeError(f"{path} already exists; delete it first if you really want a new key "
                            "(results sealed with the old one can't be opened after that)")
@@ -48,11 +58,30 @@ def keygen(path: Path = DEFAULT_KEY) -> str:
 
 
 def public_pem(key) -> str:
+    """Get a private key's public key as PEM text.
+
+    Args:
+        key: RSA private key.
+
+    Returns:
+        The public key PEM.
+    """
     return key.public_key().public_bytes(serialization.Encoding.PEM,
                                          serialization.PublicFormat.SubjectPublicKeyInfo).decode()
 
 
 def load_private(path: Path = DEFAULT_KEY):
+    """Load the private key, refusing a file other users can read.
+
+    Args:
+        path: Private key file.
+
+    Returns:
+        The RSA private key.
+
+    Raises:
+        RuntimeError: If the file is missing or its permissions are too open.
+    """
     if not path.exists():
         raise RuntimeError(f"no private key at {path}; run `optimizer keygen` first")
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
@@ -61,6 +90,14 @@ def load_private(path: Path = DEFAULT_KEY):
 
 
 def _tar(dirs: list[Path]) -> bytes:
+    """Pack directories into a gzipped tar archive in memory.
+
+    Args:
+        dirs: Directories to pack (missing ones are skipped).
+
+    Returns:
+        The archive bytes.
+    """
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for d in dirs:
@@ -70,6 +107,15 @@ def _tar(dirs: list[Path]) -> bytes:
 
 
 def seal(dirs: list[Path], public_key_pem: str) -> bytes:
+    """Encrypt directories for the holder of the private key (RSA-OAEP wrapped AES-GCM).
+
+    Args:
+        dirs: Directories to seal.
+        public_key_pem: Recipient's public key.
+
+    Returns:
+        The sealed blob.
+    """
     pub = serialization.load_pem_public_key(public_key_pem.encode())
     data_key, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
     wrapped = pub.encrypt(data_key, OAEP)
@@ -82,7 +128,17 @@ ALLOWED_TOP = ("runs", "out")
 
 def unseal(blob: bytes, private_key, dest: Path, allowed_top: tuple[str, ...] = ALLOWED_TOP) -> list[str]:
     """Decrypt and extract into dest. Returns the extracted member names.
-    Only `allowed_top` folders may come out: a sealed file can't drop code into the repo."""
+    Only `allowed_top` folders may come out: a sealed file can't drop code into the repo.
+
+    Args:
+        blob: The sealed file's bytes.
+        private_key: RSA private key.
+        dest: Directory to extract into.
+        allowed_top: Top-level folders allowed in the archive.
+
+    Raises:
+        ValueError: If the blob isn't sealed or contains disallowed paths.
+    """
     if not blob.startswith(MAGIC):
         raise ValueError("not a sealed results file")
     n = int.from_bytes(blob[8:10], "big")
@@ -107,7 +163,17 @@ ARTIFACT = "sealed-results"
 
 
 def fetch_runs(repo: str, dest: Path, limit: int = 20, key_path: Path = DEFAULT_KEY) -> list[int]:
-    """Open every scheduled run not fetched before into dest (runs/, out/). Uses `gh`."""
+    """Open every scheduled run not fetched before into dest (runs/, out/). Uses `gh`.
+
+    Args:
+        repo: Repository (owner/name) with the scheduled workflow.
+        dest: Directory to extract into.
+        limit: How many recent workflow runs to check.
+        key_path: Private key file.
+
+    Returns:
+        The workflow run IDs fetched.
+    """
     import json
     import subprocess
     import tempfile

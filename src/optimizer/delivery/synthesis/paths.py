@@ -30,7 +30,14 @@ class PathRefused(ValueError):
 
 
 def normalize(rel: str) -> str:
-    """Repo-relative POSIX path, or PathRefused if it escapes the repo."""
+    """Repo-relative POSIX path, or PathRefused if it escapes the repo.
+
+    Args:
+        rel: Path from the model.
+
+    Returns:
+        The normalized path.
+    """
     if not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel:
         raise PathRefused(f"bad path: {rel!r}")
     norm = posixpath.normpath(rel)
@@ -40,7 +47,19 @@ def normalize(rel: str) -> str:
 
 
 def check_stack(repo: str, stack: str, targets: dict[str, list[str]]) -> str:
-    """Return the normalized stack dir if the synthesizer may edit it."""
+    """Return the normalized stack dir if the synthesizer may edit it.
+
+    Args:
+        repo: Target repository name.
+        stack: Stack directory from the model.
+        targets: Repo -> editable stack directories, from config.
+
+    Returns:
+        The normalized stack directory.
+
+    Raises:
+        PathRefused: If the repo or stack isn't allowed.
+    """
     stack = normalize(stack.strip("/"))
     if repo not in targets:
         raise PathRefused(f"repo {repo!r} is not a configured target (config.yaml github.targets)")
@@ -55,7 +74,19 @@ def check_stack(repo: str, stack: str, targets: dict[str, list[str]]) -> str:
 
 
 def check_file(path: str, stack: str, root: Path) -> str:
-    """A file the model wants to edit: a .tf file inside the stack, no symlink games."""
+    """A file the model wants to edit: a .tf file inside the stack, no symlink games.
+
+    Args:
+        path: File path from the model.
+        stack: The allowed stack directory.
+        root: Repo checkout root.
+
+    Returns:
+        The normalized path.
+
+    Raises:
+        PathRefused: If the file is outside the stack, not .tf, or a symlink.
+    """
     norm = normalize(path)
     if not norm.startswith(stack + "/"):
         raise PathRefused(f"{path!r} is outside the stack directory {stack}/")

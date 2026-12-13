@@ -38,6 +38,17 @@ HEADER = ("# GENERATED from aws-optimization-agent/.github/workflows by ci/infra
 
 
 def render(name: str) -> str:
+    """Apply infra-live's replacements to one workflow file.
+
+    Args:
+        name: Workflow file name.
+
+    Returns:
+        The rewritten workflow text.
+
+    Raises:
+        SystemExit: If an expected text to replace is missing.
+    """
     text = (SRC / name).read_text(encoding="utf-8")
     for old, new in REPLACEMENTS[name]:
         if old not in text:
@@ -47,6 +58,11 @@ def render(name: str) -> str:
 
 
 def main() -> int:
+    """Write every generated workflow to ci/infra-live/workflows/.
+
+    Returns:
+        Exit code (0).
+    """
     DST.mkdir(parents=True, exist_ok=True)
     for name in REPLACEMENTS:
         (DST / name).write_text(render(name), encoding="utf-8")

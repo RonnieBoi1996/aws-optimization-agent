@@ -40,6 +40,17 @@ class PlanChange:
 
 
 def parse_plan_changes(raw: object) -> list[PlanChange]:
+    """Validate the synthesizer's declared plan changes.
+
+    Args:
+        raw: The `plan_changes` value from the model's output.
+
+    Returns:
+        The parsed PlanChange list.
+
+    Raises:
+        ValueError: If the shape or actions are invalid.
+    """
     if not isinstance(raw, list) or not raw:
         raise ValueError("plan_changes must be a non-empty list")
     out = []
@@ -54,7 +65,14 @@ def parse_plan_changes(raw: object) -> list[PlanChange]:
 
 
 def blocks_in(code: str) -> set[tuple[str, str, str]]:
-    """(kind, type_or_module_name, name) for every top-level resource/data/module block."""
+    """(kind, type_or_module_name, name) for every top-level resource/data/module block.
+
+    Args:
+        code: Terraform source.
+
+    Returns:
+        The set of block identifiers.
+    """
     return {(m.group(1), m.group(2), m.group(3) or "") for m in BLOCK_RE.finditer(code)}
 
 
@@ -62,6 +80,16 @@ MAX_ADDRESSES = 1
 
 
 def check_addresses(changes: list[PlanChange], code_before: str, code_after: str) -> list[str]:
+    """Check the declared addresses: few enough, and each matching a block in the code.
+
+    Args:
+        changes: Declared plan changes.
+        code_before: Stack source before the edit.
+        code_after: Stack source after the edit.
+
+    Returns:
+        Problems found, as messages for the synthesizer (empty if none).
+    """
     if len(changes) > MAX_ADDRESSES:
         return [f"the change touches {len(changes)} resources ({', '.join(c.address for c in changes)}); "
                 "change ONLY the proposal's resource. With for_each/count, limit the edit to its key "
@@ -88,6 +116,14 @@ def check_addresses(changes: list[PlanChange], code_before: str, code_after: str
 
 
 def check_no_iam(diff: str) -> list[str]:
+    """Refuse diffs that touch IAM resources (for non-IAM proposals).
+
+    Args:
+        diff: Unified diff of the change.
+
+    Returns:
+        Problems found, as messages for the synthesizer (empty if none).
+    """
     touched = [l for l in diff.splitlines()
                if l[:1] in "+-" and not l.startswith(("+++", "---")) and "aws_iam_" in l]
     return ["IAM resources may not be changed by cost proposals (they need the IAM review path)"] if touched else []
@@ -100,6 +136,18 @@ IAM_FROZEN_LINE = re.compile(r"^\s*(permissions_boundary|assume_role_policy|path
 
 
 def check_iam_rules(agent: str, changes: list[PlanChange], diff: str, code_before: str, code_after: str) -> list[str]:
+    """Limit IAM-agent changes to in-place updates of allowed IAM types; others may not touch IAM.
+
+    Args:
+        agent: Agent that made the proposal.
+        changes: Declared plan changes.
+        diff: Unified diff of the change.
+        code_before: Stack source before the edit.
+        code_after: Stack source after the edit.
+
+    Returns:
+        Problems found, as messages for the synthesizer (empty if none).
+    """
     if agent != "iam":
         return check_no_iam(diff)
     problems = []
@@ -115,7 +163,16 @@ def check_iam_rules(agent: str, changes: list[PlanChange], diff: str, code_befor
 
 
 def block_text(code: str, rtype: str, name: str) -> str | None:
-    """Source of `resource "rtype" "name" { ... }` by brace matching (good enough for HCL we write)."""
+    """Source of `resource "rtype" "name" { ... }` by brace matching (good enough for HCL we write).
+
+    Args:
+        code: Terraform source.
+        rtype: Resource type.
+        name: Resource name.
+
+    Returns:
+        The block's text, or None if not found.
+    """
     m = re.search(rf'^\s*resource\s+"{re.escape(rtype)}"\s+"{re.escape(name)}"\s*\{{', code, re.M)
     if not m:
         return None
@@ -135,6 +192,13 @@ def final_snapshot_set(block: str, key: str | None) -> bool:
       final_snapshot = true
       final_snapshot = each.key == "<key>"     (one instance of a for_each)
     Anything else counts as "not set", and the synthesizer is told to use one of these.
+
+    Args:
+        block: The volume resource block's text.
+        key: The for_each key, or None for a single resource.
+
+    Returns:
+        True if final_snapshot is set for this instance.
     """
     if re.search(r"^\s*final_snapshot\s*=\s*true\s*(#.*|//.*)?$", block, re.M):
         return True
@@ -145,6 +209,16 @@ def final_snapshot_set(block: str, key: str | None) -> bool:
 
 
 def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code_before: str) -> list[str]:
+    """Require final_snapshot on EBS volumes being deleted or replaced, when configured.
+
+    Args:
+        changes: Declared plan changes.
+        requires_snapshot: Whether the service requires a snapshot before deletion.
+        code_before: Stack source before the edit.
+
+    Returns:
+        Problems found, as messages for the synthesizer (empty if none).
+    """
     if not requires_snapshot:
         return []
     problems = []
@@ -168,6 +242,14 @@ def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code
 # --------------------------------------------------------------------------- #
 
 def _tf_env(plugin_cache: Path) -> dict[str, str]:
+    """Build a minimal, credential-free environment for Terraform.
+
+    Args:
+        plugin_cache: Provider plugin cache directory (created if missing).
+
+    Returns:
+        The environment variables.
+    """
     plugin_cache.mkdir(parents=True, exist_ok=True)
     keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
     # No AWS or GitHub credentials: fmt and validate never need them.
@@ -176,7 +258,16 @@ def _tf_env(plugin_cache: Path) -> dict[str, str]:
 
 
 def terraform_fmt_validate(stack_dir: Path, plugin_cache: Path, timeout: int = 300) -> tuple[bool, str]:
-    """Format in place, then init (no backend) + validate. Returns (ok, log)."""
+    """Format in place, then init (no backend) + validate. Returns (ok, log).
+
+    Args:
+        stack_dir: Terraform stack directory.
+        plugin_cache: Provider plugin cache directory.
+        timeout: Seconds allowed per terraform command.
+
+    Returns:
+        A tuple of (whether all steps passed, combined log).
+    """
     env = _tf_env(plugin_cache)
     run = lambda *args: subprocess.run(["terraform", f"-chdir={stack_dir}", *args], env=env,
                                        capture_output=True, text=True, timeout=timeout)

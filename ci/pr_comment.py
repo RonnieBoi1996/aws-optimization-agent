@@ -27,13 +27,29 @@ MAX_BODY = 60_000  # GitHub's hard limit is 65,536 characters
 # ----------------------------------------------------------------- formatting
 
 def fence_safe(text: str) -> str:
-    """Stop text from closing our ``` code fence early."""
+    """Stop text from closing our ``` code fence early.
+
+    Args:
+        text: Text to put inside a code fence.
+
+    Returns:
+        The text with triple backticks broken up.
+    """
     return text.replace("```", "`​``")
 
 
 def truncate(text: str, limit: int, keep_tail: int = 1500) -> str:
     """Cut the middle out of long output. Keeps the start (first changes) and the
-    end (Terraform's "Plan: N to add..." / "Apply complete!" summary)."""
+    end (Terraform's "Plan: N to add..." / "Apply complete!" summary).
+
+    Args:
+        text: The output.
+        limit: Maximum length.
+        keep_tail: Characters to keep from the end.
+
+    Returns:
+        The text, shortened if needed.
+    """
     if len(text) <= limit:
         return text
     keep_tail = min(keep_tail, limit // 3)
@@ -44,7 +60,15 @@ def truncate(text: str, limit: int, keep_tail: int = 1500) -> str:
 
 
 def step_results(jobs: list[dict], stack_dir: str) -> dict[str, str]:
-    """Map step name -> result for one stack, from the Actions jobs API."""
+    """Map step name -> result for one stack, from the Actions jobs API.
+
+    Args:
+        jobs: Jobs from the Actions API.
+        stack_dir: Stack directory.
+
+    Returns:
+        Step name -> result (with an icon).
+    """
     by_name = {j["name"]: j for j in jobs}
     out = {}
     for step in STEPS:
@@ -65,6 +89,19 @@ def step_results(jobs: list[dict], stack_dir: str) -> dict[str, str]:
 
 def build_plan_comment(stacks: list[str], jobs: list[dict], plans: dict[str, str],
                        guards: dict[str, str], run_url: str, sha: str) -> str:
+    """Build the PR comment with each stack's step results, scope guard and plan.
+
+    Args:
+        stacks: Stack directories in this PR.
+        jobs: Jobs from the Actions API.
+        plans: Stack -> plan text.
+        guards: Stack -> scope guard Markdown.
+        run_url: Link to the workflow run.
+        sha: Commit the plan is for.
+
+    Returns:
+        The comment body (Markdown).
+    """
     header = "| Stack | " + " | ".join(STEPS) + " |"
     rows = [header, "|" + " --- |" * (len(STEPS) + 1)]
     for s in stacks:
@@ -97,6 +134,18 @@ def build_plan_comment(stacks: list[str], jobs: list[dict], plans: dict[str, str
 
 
 def build_apply_comment(stack: str, result: str, log: str, run_url: str, sha: str) -> str:
+    """Build the PR comment with one stack's apply result and output.
+
+    Args:
+        stack: Stack directory.
+        result: Job result, e.g. success.
+        log: Apply output.
+        run_url: Link to the workflow run.
+        sha: Commit that was applied.
+
+    Returns:
+        The comment body (Markdown).
+    """
     icon = ICONS.get(result, result)
     return "\n".join([
         f"## {icon} Terraform apply: `{stack}` ({result})", "",
@@ -109,6 +158,17 @@ def build_apply_comment(stack: str, result: str, log: str, run_url: str, sha: st
 # ----------------------------------------------------------------- GitHub API
 
 def gh_api(path: str, method: str = "GET", body: dict | None = None, paginate: bool = False):
+    """Call the GitHub API through the `gh` CLI.
+
+    Args:
+        path: API path.
+        method: HTTP method.
+        body: JSON body to send, if any.
+        paginate: Fetch every page.
+
+    Returns:
+        The parsed JSON (a list of pages when paginating), or None for an empty response.
+    """
     cmd = ["gh", "api", path, "-X", method]
     if paginate:
         cmd.append("--paginate")
@@ -131,6 +191,13 @@ def gh_api(path: str, method: str = "GET", body: dict | None = None, paginate: b
 
 
 def upsert_comment(repo: str, pr: int, body: str) -> None:
+    """Update the bot's existing plan comment on a PR, or create one.
+
+    Args:
+        repo: Repository (owner/name).
+        pr: PR number.
+        body: Comment body.
+    """
     pages = gh_api(f"repos/{repo}/issues/{pr}/comments?per_page=100", paginate=True) or []
     for page in pages:
         for c in page:
@@ -145,6 +212,14 @@ def upsert_comment(repo: str, pr: int, body: str) -> None:
 # ----------------------------------------------------------------- commands
 
 def cmd_plan(args) -> int:
+    """Handle `pr_comment.py plan`: post the plan results comment.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        Exit code (0).
+    """
     stacks = [s["dir"] for s in json.loads(args.stacks)]
     pages = gh_api(f"repos/{args.repo}/actions/runs/{args.run_id}/jobs?per_page=100", paginate=True) or []
     jobs = [j for page in pages for j in page.get("jobs", [])]
@@ -163,6 +238,14 @@ def cmd_plan(args) -> int:
 
 
 def cmd_apply(args) -> int:
+    """Handle `pr_comment.py apply`: comment the apply result on the merged PR.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        Exit code (0).
+    """
     prs = gh_api(f"repos/{args.repo}/commits/{args.sha}/pulls") or []
     if not prs:
         print("no PR associated with this commit; nothing to comment on")
@@ -175,6 +258,14 @@ def cmd_apply(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse arguments and run the plan or apply subcommand.
+
+    Args:
+        argv: Command-line arguments (defaults to sys.argv).
+
+    Returns:
+        The subcommand's exit code.
+    """
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 

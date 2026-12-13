@@ -61,6 +61,18 @@ class CaseFile(BaseModel):
 
 
 def load_cases(path: Path = CASES_FILE, agents: tuple[str, ...] = ("cost", "iam")) -> list[Case]:
+    """Load the live eval cases for the chosen agents.
+
+    Args:
+        path: The cases YAML file.
+        agents: Only keep cases for these agents.
+
+    Returns:
+        The cases.
+
+    Raises:
+        ValueError: If two cases share an ID.
+    """
     with open(path, encoding="utf-8") as f:
         cases = CaseFile.model_validate(yaml.safe_load(f)).cases
     ids = [c.id for c in cases]
@@ -89,6 +101,16 @@ FIXTURE_TYPES = (":instance/", ":volume/", ":role/", ":function:", ":db:")
 
 
 def find_seeded(tagging: Any, ec2: Any, iam: Any = None) -> SandboxInventory:
+    """Find the seeded sandbox resources that eval cases refer to.
+
+    Args:
+        tagging: Resource Groups Tagging API client.
+        ec2: EC2 client.
+        iam: IAM client, to find sandbox roles (optional).
+
+    Returns:
+        The inventory: case ID -> resources, and every live sandbox ARN.
+    """
     tagged: dict[str, dict[str, str]] = {}
     for page in tagging.get_paginator("get_resources").paginate(
             TagFilters=[{"Key": SANDBOX_TAG[0], "Values": [SANDBOX_TAG[1]]}], ResourcesPerPage=100):
@@ -159,37 +181,85 @@ class EvalResult:
     unscored: list[str] = field(default_factory=list)  # proposals outside the sandbox
 
     def count(self, *outcomes: str) -> int:
+        """Count results with any of the given outcomes.
+
+        Args:
+            *outcomes: Outcome names to count.
+
+        Returns:
+            The count, over expected and unexpected results.
+        """
         return sum(r.outcome in outcomes for r in self.results + self.unexpected)
 
     @property
     def tp(self) -> int:
+        """True positives: expected findings the agents made.
+
+        Returns:
+            The count.
+        """
         return self.count("hit")
 
     @property
     def fp(self) -> int:
+        """False positives: findings the agents should not have made.
+
+        Returns:
+            The count.
+        """
         return self.count("false_positive")
 
     @property
     def fn(self) -> int:
+        """False negatives: expected findings the agents missed.
+
+        Returns:
+            The count.
+        """
         return self.count("miss")
 
     @property
     def precision(self) -> float | None:
+        """TP / (TP + FP).
+
+        Returns:
+            The precision, or None if there are no positives.
+        """
         return self.tp / (self.tp + self.fp) if self.tp + self.fp else None
 
     @property
     def recall(self) -> float | None:
+        """TP / (TP + FN).
+
+        Returns:
+            The recall, or None if nothing was expected.
+        """
         return self.tp / (self.tp + self.fn) if self.tp + self.fn else None
 
     @property
     def wrong_decisions(self) -> int:
+        """Findings that got a different rule decision than expected.
+
+        Returns:
+            The count.
+        """
         return self.count("wrong_decision")
 
     @property
     def passed(self) -> bool:
+        """Whether the eval passed: no false positives, misses or wrong decisions.
+
+        Returns:
+            True if it passed.
+        """
         return self.fp == 0 and self.fn == 0 and self.wrong_decisions == 0
 
     def as_dict(self) -> dict:
+        """The result as a JSON-ready dict, for eval.json.
+
+        Returns:
+            Metrics plus every case result.
+        """
         return {"run_id": self.run_id, "precision": self.precision, "recall": self.recall,
                 "tp": self.tp, "fp": self.fp, "fn": self.fn, "wrong_decisions": self.wrong_decisions,
                 "passed": self.passed,
@@ -198,13 +268,35 @@ class EvalResult:
 
 
 def run_time_from_id(run_id: str) -> datetime:
-    """Run IDs start with their UTC start time (observability.logs.new_run_id)."""
+    """Run IDs start with their UTC start time (observability.logs.new_run_id).
+
+    Args:
+        run_id: Run ID.
+
+    Returns:
+        The run's UTC start time.
+    """
     return datetime.strptime(run_id.split("-", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
 
 
 def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list[dict],
           unmanaged: list[dict], rejected: list[dict], skipped: list[dict] | None = None,
           decisions: list[dict] | None = None) -> EvalResult:
+    """Score one run's output against the eval cases.
+
+    Args:
+        cases: Eval cases.
+        inv: Seeded sandbox inventory.
+        run_id: Run ID (gives the run time).
+        proposals: The run's proposals.
+        unmanaged: Findings on resources not managed by Terraform.
+        rejected: Proposals the validator rejected.
+        skipped: Resources the agents deliberately skipped.
+        decisions: Rule decisions, to check expected rules/outcomes.
+
+    Returns:
+        The eval result.
+    """
     run_time = run_time_from_id(run_id)
     pid_of = {p["resource_arn"]: p.get("id", "") for p in proposals}  # ids only matter for decision checks
     decision_of = {d["proposal_id"]: d for d in decisions or []}
@@ -252,6 +344,16 @@ def score(cases: list[Case], inv: SandboxInventory, run_id: str, proposals: list
 
 
 def _check_decision(c: Case, arn: str, d: dict | None) -> CaseResult:
+    """Check a hit's rule decision against what the case expects.
+
+    Args:
+        c: The eval case.
+        arn: The resource ARN.
+        d: The rule decision for the proposal, or None.
+
+    Returns:
+        A hit, or a wrong_decision result with the reason.
+    """
     if c.expect_rule is None and c.expect_outcome is None:
         return CaseResult(c.id, c.expect, "hit", arn)
     want = f"{c.expect_rule or 'any rule'} {c.expect_outcome or ''}".strip()
@@ -264,10 +366,26 @@ def _check_decision(c: Case, arn: str, d: dict | None) -> CaseResult:
 
 
 def _pct(v: float | None) -> str:
+    """Format a ratio as a percentage.
+
+    Args:
+        v: The ratio, or None.
+
+    Returns:
+        Text such as "75%", or "n/a".
+    """
     return "n/a" if v is None else f"{v:.0%}"
 
 
 def render(r: EvalResult) -> str:
+    """Format an eval result as Markdown.
+
+    Args:
+        r: The eval result.
+
+    Returns:
+        The Markdown report.
+    """
     lines = [f"# Eval: run {r.run_id}", "",
              f"**Precision:** {_pct(r.precision)} · **Recall:** {_pct(r.recall)} · "
              f"TP {r.tp} · FP {r.fp} · FN {r.fn}"
@@ -287,6 +405,17 @@ def render(r: EvalResult) -> str:
 # --------------------------------------------------------------------------- #
 
 def _latest_run(out_dir: Path) -> str:
+    """Find the newest run that has proposals.
+
+    Args:
+        out_dir: The out/ directory.
+
+    Returns:
+        The run ID.
+
+    Raises:
+        RuntimeError: If there are no runs.
+    """
     runs = sorted(p.name for p in out_dir.iterdir() if (p / "proposals.json").exists()) if out_dir.is_dir() else []
     if not runs:
         raise RuntimeError(f"no runs in {out_dir}; run `optimizer run` first, or use `optimizer eval --run`")
@@ -294,6 +423,15 @@ def _latest_run(out_dir: Path) -> str:
 
 
 def run_eval(run_id: str | None, run_first: bool) -> int:
+    """Score a run against the seeded sandbox and save eval.json and eval.md.
+
+    Args:
+        run_id: Run to score; None means the newest.
+        run_first: Do a fresh run (gate off) first.
+
+    Returns:
+        Exit code: 0 if the eval passed, 1 otherwise.
+    """
     from optimizer.aws.session import agent_session
     from optimizer.core.config import load_config
 
@@ -307,6 +445,14 @@ def run_eval(run_id: str | None, run_first: bool) -> int:
     if not (folder / "proposals.json").exists():
         raise RuntimeError(f"{folder} has no proposals.json")
     def load(name: str) -> list[dict]:
+        """Read one of the run's JSON lists.
+
+        Args:
+            name: File name without .json.
+
+        Returns:
+            The list, or [] if the file doesn't exist.
+        """
         path = folder / f"{name}.json"  # skipped.json doesn't exist in runs from before it was added
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 

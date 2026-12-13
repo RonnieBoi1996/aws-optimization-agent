@@ -33,12 +33,29 @@ NULL_SHA = "0" * 40  # GitHub's "before" for a brand-new branch
 
 
 def slug(stack_dir: str) -> str:
-    """Artifact and concurrency names can't contain '/'."""
+    """Artifact and concurrency names can't contain '/'.
+
+    Args:
+        stack_dir: Stack directory, e.g. sandbox.
+
+    Returns:
+        The directory with '/' replaced by '-'.
+    """
     return stack_dir.strip("/").replace("/", "-")
 
 
 def discover_stacks(stack_dirs: list[str] | None, stack_root: str | None,
                     repo_root: Path) -> list[str]:
+    """List the Terraform stacks: the given directories, or every folder with .tf files under stack_root.
+
+    Args:
+        stack_dirs: Explicit stack directories, if configured.
+        stack_root: Folder to search for stacks.
+        repo_root: Repository root.
+
+    Returns:
+        Sorted stack directories.
+    """
     if stack_dirs:
         return sorted(d.strip("/") for d in stack_dirs)
     root = repo_root / (stack_root or "")
@@ -50,6 +67,17 @@ def discover_stacks(stack_dirs: list[str] | None, stack_root: str | None,
 
 def stacks_for_changes(changed: list[str], stacks: list[str], modules_dir: str | None,
                        all_triggers: tuple[str, ...]) -> list[str]:
+    """Work out which stacks a set of changed files affects.
+
+    Args:
+        changed: Changed file paths.
+        stacks: All stack directories.
+        modules_dir: Shared modules folder; a change there affects every stack.
+        all_triggers: Path patterns that affect every stack (e.g. the workflow files).
+
+    Returns:
+        The affected stacks, sorted.
+    """
     hit: set[str] = set()
     for path in changed:
         if any(fnmatch(path, pat) for pat in all_triggers):
@@ -66,6 +94,16 @@ def stacks_for_changes(changed: list[str], stacks: list[str], modules_dir: str |
 
 
 def changed_files(base: str, head: str, three_dot: bool) -> list[str]:
+    """List files changed between two commits.
+
+    Args:
+        base: Base commit.
+        head: Head commit.
+        three_dot: Diff from the merge base (PRs) instead of a plain range (pushes).
+
+    Returns:
+        The changed file paths.
+    """
     rng = f"{base}...{head}" if three_dot else f"{base}..{head}"
     out = subprocess.run(["git", "diff", "--name-only", rng],
                          check=True, capture_output=True, text=True).stdout
@@ -73,6 +111,14 @@ def changed_files(base: str, head: str, three_dot: bool) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Print the job matrix of stacks affected by a PR or push.
+
+    Args:
+        argv: Command-line arguments (defaults to sys.argv).
+
+    Returns:
+        Exit code (0).
+    """
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--base", required=True, help="base SHA (PR base, or push 'before')")
     p.add_argument("--head", required=True)

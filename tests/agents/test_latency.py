@@ -24,9 +24,22 @@ PRICES = {"gb_second": 1.66667e-05, "request": 2e-07, "provisioned_gb_second": 4
 class FakeCloudWatch:
     """get_metric_statistics: answers from a table keyed by (namespace, metric)."""
     def __init__(self, table):
+        """Create the fake.
+
+        Args:
+            table: (namespace, metric) -> datapoints; the first is the window-wide one.
+        """
         self.table, self.calls = table, []
 
     def get_metric_statistics(self, **kw):
+        """Return the window-wide point or the daily points, recording the call.
+
+        Args:
+            **kw: GetMetricStatistics arguments.
+
+        Returns:
+            A GetMetricStatistics-shaped response.
+        """
         self.calls.append(kw)
         whole = kw["Period"] >= 2 * 86400  # a window-wide request vs the daily series
         rows = self.table.get((kw["Namespace"], kw["MetricName"]), [])
@@ -35,6 +48,15 @@ class FakeCloudWatch:
 
 
 def clients(cw, **over):
+    """Build latency clients around a fake CloudWatch.
+
+    Args:
+        cw: CloudWatch client.
+        **over: LatencyClients fields to replace.
+
+    Returns:
+        The LatencyClients bundle.
+    """
     base = dict(region="eu-west-1", tagging=None, cloudwatch=cw, lambda_=None, rds=None, pi=None, pricing=None)
     return LatencyClients(**{**base, **over})
 
@@ -61,6 +83,14 @@ def test_p99_by_service_reads_lambda_and_alb_and_converts_seconds(monkeypatch):
 
 
 def lambda_client(memory=128):
+    """Fake Lambda client that describes the `checkout` function.
+
+    Args:
+        memory: Configured memory in MB.
+
+    Returns:
+        The fake client.
+    """
     return SimpleNamespace(get_function_configuration=lambda FunctionName: {
         "FunctionName": "checkout", "FunctionArn": FN_ARN, "MemorySize": memory, "Runtime": "python3.13",
         "Architectures": ["x86_64"]})
@@ -95,6 +125,14 @@ def test_cold_starts_without_the_metric_filter_say_so(monkeypatch):
 
 def test_cold_starts_unknown_function_is_an_error_not_a_crash():
     def missing(FunctionName):
+        """Fake GetFunctionConfiguration that always fails with not-found.
+
+        Args:
+            FunctionName: Function name (ignored).
+
+        Raises:
+            ClientError: Always.
+        """
         raise ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "x"}}, "GetFunctionConfiguration")
     out = latency_tools.get_lambda_cold_starts(clients(FakeCloudWatch({}), lambda_=SimpleNamespace(
         get_function_configuration=missing)), "nope")
@@ -142,6 +180,15 @@ def test_lambda_rightsizing_projects_p99_from_the_duration_ratio():
 
 def test_lambda_prices_take_the_first_tier_and_skip_arm():
     def product(usagetype, *tiers):
+        """Build one Lambda price-list entry.
+
+        Args:
+            usagetype: Usage type (ending in -ARM for Graviton).
+            *tiers: (beginRange, USD price) pairs.
+
+        Returns:
+            The entry as a JSON string.
+        """
         return json.dumps({"product": {"attributes": {"usagetype": usagetype}}, "terms": {"OnDemand": {"t": {
             "priceDimensions": {str(i): {"beginRange": b, "pricePerUnit": {"USD": p}} for i, (b, p) in enumerate(tiers)}}}}})
     price_list = [product("EU-Lambda-GB-Second-ARM", ("0", "0.0000133334")),

@@ -32,29 +32,81 @@ class LiveCostTools:
     build_server, so the tool list the model sees is identical in both."""
 
     def __init__(self, clients: Clients, account_id: str):
+        """Bind the live cost tools to AWS clients and the account.
+
+        Args:
+            clients: boto3 clients the cost tools read from.
+            account_id: AWS account ID, used to filter EBS snapshots/volumes by owner.
+        """
         self.clients, self.account_id = clients, account_id
 
     def get_idle_ec2(self, days: int) -> dict:
+        """Find idle running EC2 instances.
+
+        Args:
+            days: Look-back window in days.
+
+        Returns:
+            The tool result dict from cost_tools.get_idle_ec2.
+        """
         return cost_tools.get_idle_ec2(self.clients, days)
 
     def get_unattached_ebs(self) -> dict:
+        """List EBS volumes not attached to any instance.
+
+        Returns:
+            The tool result dict from cost_tools.get_unattached_ebs.
+        """
         return cost_tools.get_unattached_ebs(self.clients, self.account_id)
 
     def get_rightsizing_recommendations(self) -> dict:
+        """Fetch EC2 rightsizing recommendations.
+
+        Returns:
+            The tool result dict from cost_tools.get_rightsizing_recommendations.
+        """
         return cost_tools.get_rightsizing_recommendations(self.clients)
 
     def get_lambda_rightsizing(self) -> dict:
+        """Fetch Lambda memory rightsizing recommendations.
+
+        Returns:
+            The tool result dict from cost_tools.get_lambda_rightsizing.
+        """
         return cost_tools.get_lambda_rightsizing(self.clients)
 
     def get_storage_class_candidates(self, bucket: str | None) -> dict:
+        """Find S3 buckets that could move to a cheaper storage class.
+
+        Args:
+            bucket: Limit the check to this bucket, or None for all buckets.
+
+        Returns:
+            The tool result dict from cost_tools.get_storage_class_candidates.
+        """
         return cost_tools.get_storage_class_candidates(self.clients, bucket)
 
     def get_cost_by_service(self, days: int) -> dict:
+        """Summarize spend per AWS service.
+
+        Args:
+            days: Look-back window in days.
+
+        Returns:
+            The tool result dict from cost_tools.get_cost_by_service.
+        """
         return cost_tools.get_cost_by_service(self.clients, days)
 
 
 def build_server(tools: Any) -> MCPServer:
-    """`tools`: LiveCostTools, or the replay backend. Called with keyword arguments."""
+    """`tools`: LiveCostTools, or the replay backend. Called with keyword arguments.
+
+    Args:
+        tools: Backend object that implements the cost tool methods.
+
+    Returns:
+        The MCP server with every cost tool registered.
+    """
     server = MCPServer("aws-insights-cost", instructions="Read-only AWS cost summaries.")
 
     @server.tool(description=(
@@ -62,12 +114,25 @@ def build_server(tools: Any) -> MCPServer:
         "average CPU below 5%, peak hourly CPU below 20% and network below 5 MB/day. "
         "Returns metrics, IaC tags and an estimated on-demand monthly cost per instance."))
     def get_idle_ec2(days: int = 14) -> dict:
+        """Tool wrapper: idle EC2 instances.
+
+        Args:
+            days: Look-back window in days.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_idle_ec2(days=days)
 
     @server.tool(description=(
         "EBS volumes not attached to any instance (status 'available'), with size, type, "
         "age, IaC tags and estimated monthly storage cost."))
     def get_unattached_ebs() -> dict:
+        """Tool wrapper: unattached EBS volumes.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_unattached_ebs()
 
     @server.tool(description=(
@@ -75,6 +140,11 @@ def build_server(tools: Any) -> MCPServer:
         "instances: current and recommended type, performance risk, estimated monthly savings "
         "and peak utilization."))
     def get_rightsizing_recommendations() -> dict:
+        """Tool wrapper: EC2 rightsizing recommendations.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_rightsizing_recommendations()
 
     @server.tool(description=(
@@ -82,6 +152,11 @@ def build_server(tools: Any) -> MCPServer:
         "and recommended memory, estimated monthly savings, current P99 duration and the projected "
         "P99 increase (lower memory = slower)."))
     def get_lambda_rightsizing() -> dict:
+        """Tool wrapper: Lambda memory rightsizing.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_lambda_rightsizing()
 
     @server.tool(description=(
@@ -89,18 +164,43 @@ def build_server(tools: Any) -> MCPServer:
         "rule. Pass `bucket` to check one bucket, or omit it to check all buckets. Object "
         "contents and access patterns are not visible."))
     def get_storage_class_candidates(bucket: str | None = None) -> dict:
+        """Tool wrapper: S3 storage-class candidates.
+
+        Args:
+            bucket: Optional single bucket to check.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_storage_class_candidates(bucket=bucket)
 
     @server.tool(description=(
         "Unblended cost per AWS service over the last `days` days (default 30), from Cost "
         "Explorer. Cached for 6 hours because every Cost Explorer request is billed."))
     def get_cost_by_service(days: int = 30) -> dict:
+        """Tool wrapper: spend per service.
+
+        Args:
+            days: Look-back window in days.
+
+        Returns:
+            The backend's result dict.
+        """
         return tools.get_cost_by_service(days=days)
 
     return server
 
 
 def clients_from_session(session, region: str) -> Clients:
+    """Create every boto3 client the cost tools need.
+
+    Args:
+        session: Boto3 session for the agent's read-only role.
+        region: AWS region for regional clients.
+
+    Returns:
+        A Clients bundle.
+    """
     return Clients(
         region=region,
         ec2=session.client("ec2"),
@@ -114,6 +214,11 @@ def clients_from_session(session, region: str) -> Clients:
 
 
 def main() -> int:
+    """Run the cost MCP server over stdio.
+
+    Returns:
+        Process exit code (0).
+    """
     setup_logging()  # stderr only: stdout carries the MCP protocol
     config = load_config()
     session = agent_session(config.aws.region, config.aws.account_id)  # exits if not agent role

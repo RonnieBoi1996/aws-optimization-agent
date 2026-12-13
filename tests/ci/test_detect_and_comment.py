@@ -33,6 +33,16 @@ def test_stack_root_discovery(tmp_path):
 
 
 def _job(name, conclusion, status="completed"):
+    """Build an Actions job record.
+
+    Args:
+        name: Job name.
+        conclusion: Job conclusion.
+        status: Job status.
+
+    Returns:
+        The job dict.
+    """
     return {"name": name, "status": status, "conclusion": conclusion}
 
 

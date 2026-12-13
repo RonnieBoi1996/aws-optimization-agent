@@ -4,6 +4,11 @@ from __future__ import annotations
 
 
 def add_parsers(sub) -> None:
+    """Register the `eval` command.
+
+    Args:
+        sub: The argparse subparsers object to add to.
+    """
     ev = sub.add_parser("eval", help="Score a run against the seeded sandbox (evals/live/cases.yaml), "
                                      "or --replay recorded scenarios (evals/replay/, no AWS)")
     ev.add_argument("--run-id", help="Run to score (default: the newest in out/)")
@@ -21,6 +26,15 @@ def add_parsers(sub) -> None:
 
 
 def handle(args, parser) -> int | None:
+    """Run the `eval` command (live scoring or replay).
+
+    Args:
+        args: Parsed command-line arguments.
+        parser: The top-level parser, used to report usage errors.
+
+    Returns:
+        The exit code if this module handled the command, otherwise None.
+    """
     if args.command != "eval":
         return None
     if args.replay:
