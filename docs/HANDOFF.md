@@ -122,7 +122,7 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | --- | --- |
 | `terraform-pr.yml` | Per changed stack: fmt, init, validate, tflint, checkov, plan, scope guard (`ci/scope_guard.py`: an agent PR may touch only the addresses in its `.optimizer/manifests/<id>.json`), plan comment |
 | `terraform-apply.yml` | On push to `main`: applies `terraform/sandbox/` only, after approval in the `production` environment |
-| `optimizer-shadow.yml` | Mondays 06:17 UTC and on demand. Runs `optimizer run --no-synth --no-gate` as the agent role over OIDC, environment `optimizer-shadow`. The log shows counts only; results are uploaded as the encrypted `sealed-results` artifact. |
+| `optimizer-shadow.yml` | Started by hand only. Runs `optimizer run --no-synth --no-gate` as the agent role over OIDC, environment `optimizer-shadow`. The log shows counts only; results are uploaded as the encrypted `sealed-results` artifact. |
 
 ## 3. Decisions made, and why
 
@@ -140,6 +140,7 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | Encrypted CI results (`app/src/optimizer/ops/seal.py`) | Public repo, so logs and artifacts are readable by anyone. Encryption is RSA-OAEP plus AES-256-GCM. The private key is at `~/.config/aws-optimizer/results-key.pem` and the public key is the repo variable `RESULTS_PUBLIC_KEY`. |
 | Local Grafana, not CloudWatch | Free and private. It's fed from the run logs, which hold CI runs too after `fetch-runs`. CloudWatch would need a writing identity and monthly fees. |
 | Ledger plus R0, not RAG | "Rejected resize_up on X" is an exact lookup by (resource, `change_kind`), and the answer must be deterministic. The ledger is compiled by code, so nobody types it. A bad ledger can only hide proposals. |
+| No weekly schedule for the shadow run | The owner starts it by hand (2026-12-30). A local `optimizer run` can also answer escalations, which a CI run leaves pending. |
 | `change_kind` is a fixed enum on every proposal | So repeats match exactly |
 | Actions and images pinned to releases ≥2 weeks old | Supply-chain caution: never adopt a release published days ago |
 | `app/` for the Python project, `terraform/` for both stacks | A tidy root. The state keys stayed `infra/...` and `sandbox/...` (the workflows strip `terraform/`), so no state moved and the IAM rules on those keys still match. The `iac_stack` tag is the full path, `terraform/sandbox`. |
@@ -167,7 +168,7 @@ M0–M9 from the spec, plus three additions. PR numbers are on `RonnieBoi1996/aw
 | S3 data-event detection | PR #22, applied; a denied agent PutObject produced an alert email |
 | `optimizer run --agents`, repo regrouped by pipeline stage, docstrings | PR #28 (includes #25, #26 and #27) |
 | `infra-live` removed; ledger bucket protected from `tf-apply` and workload roles | PR #28; `terraform/infra/` applied 2026-12-30, follow-up plan clean |
-| New layout: `app/` and `terraform/` | branch `app-terraform-layout`; no behavior change, no `terraform/infra/` apply needed |
+| New layout: `app/` and `terraform/` | PR #30; no behavior change, no `terraform/infra/` apply needed |
 
 The latest replay results are all passing:
 - `sandbox-baseline`: 8/8
@@ -187,7 +188,7 @@ Two things are waiting on time or data:
 
 ## 6. Known issues and open questions
 
-1. **Scheduled CI runs leave escalations "pending",** and the run's checkpoint isn't kept, so there's nothing to resume.
+1. **CI shadow runs leave escalations "pending",** and the run's checkpoint isn't kept, so there's nothing to resume.
    - Today the way to act on them is to run `optimizer run` locally, interactively.
    - Open question: should CI upload its checkpoint so `optimizer resume` can answer them?
 2. **`audit-writes` can't see S3 data events.** It uses LookupEvents, which only returns management events. The real-time alert does cover them, and they're in the trail's log files. A log-file reader would close this.
@@ -204,7 +205,7 @@ Two things are waiting on time or data:
 11. **Version choices are deliberately conservative.**
     - Tempo is pinned to 2.10.10, although 3.x exists. 3.x changed its config format.
     - Before upgrading anything, check it's ≥2 weeks old and re-verify.
-12. **CI uses the user's own Anthropic key.** A separate key with a spend limit is recommended for scheduled runs; it's unknown whether the user made one.
+12. **CI uses the user's own Anthropic key.** A separate key with a spend limit is recommended for CI shadow runs; it's unknown whether the user made one.
 13. **CI's AWS login can fail temporarily.** On 2026-12-30 both plan jobs got `Not authorized to perform sts:AssumeRoleWithWebIdentity` although the role's trust was correct, and passed on a re-run with no changes. The cause wasn't found. Re-run the failed jobs before investigating.
 14. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
 
@@ -253,7 +254,7 @@ uv run optimizer pr --run-id <run_id> --proposal <proposal_id>
 **Operations:**
 
 ```bash
-uv run optimizer fetch-runs                        # download + decrypt scheduled runs
+uv run optimizer fetch-runs                        # download + decrypt CI shadow runs
 uv run optimizer report --days 30 --github         # section-10 metrics
 AWS_PROFILE=view-only uv run optimizer report --cloudtrail
 AWS_PROFILE=view-only uv run optimizer audit-writes --days 7 --since 2026-11-26T00:00:00Z
@@ -317,6 +318,6 @@ Give R0 its first real decisions and confirm it on a real account run:
    - If nothing gets escalated, there's no answer to record. In that case reject a proposal in `uv run optimizer eval --replay --gate`, or wait for a real escalation in a later run.
    - Replay answers never reach the ledger.
 2. Check that the ledger picked the answer up: `uv run optimizer ledger show` should list it. The sync runs on its own at the end of the run.
-3. After the next scheduled run (Mondays; GitHub often starts it hours after 06:17 UTC):
+3. Start a CI shadow run (`gh workflow run optimizer-shadow.yml --repo RonnieBoi1996/aws-optimization-agent`) and, when it finishes:
    - run `uv run optimizer fetch-runs`;
    - check the Grafana "Quality and safety" dashboard. "Rule outcomes" should show an **R0 drop** for the change you rejected, and that change should be absent from the run's proposals.

@@ -181,10 +181,10 @@ run. Every run now also records:
 
 ## Operations (M9)
 
-### The scheduled shadow run
+### The shadow run in CI
 
 [.github/workflows/optimizer-shadow.yml](.github/workflows/optimizer-shadow.yml) runs the
-whole graph every Monday 06:17 UTC (or on demand from the Actions tab) as
+whole graph when you start it by hand (from the Actions tab, or with `gh workflow run`) as
 `optimizer-agent-read`, over OIDC. That role trusts only this repo's `optimizer-shadow`
 environment, which only `main` can use. It runs with `--no-synth --no-gate`: no Terraform
 change, no PR, no AWS write. Escalations stay "pending" for you.
@@ -204,15 +204,14 @@ uv run optimizer keygen     # private key -> ~/.config/aws-optimizer/results-key
 ../scripts/github_setup.sh RonnieBoi1996/aws-optimization-agent shadow
 ```
 
-The `shadow` step creates the environment (main only, no approval: a scheduled run can't
-wait, and the read-only role can't change anything), sets `AGENT_ROLE_ARN` and
+The `shadow` step creates the environment (main only, no approval: the read-only role can't change anything), sets `AGENT_ROLE_ARN` and
 `ANTHROPIC_API_KEY` (from your shell) as environment secrets, and publishes the public key.
-Consider a separate Anthropic key with a spend limit for scheduled runs (~$0.15 a run).
+Consider a separate Anthropic key with a spend limit for these runs (~$0.15 a run).
 
 Reading the results:
 
 ```bash
-uv run optimizer fetch-runs     # downloads + decrypts new scheduled runs into runs/ and out/
+uv run optimizer fetch-runs     # downloads + decrypts new CI runs into runs/ and out/
 ```
 
 ### The report
