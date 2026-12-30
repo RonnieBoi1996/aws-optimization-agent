@@ -16,7 +16,7 @@ files and lock files are included so the list is complete. The Python project is
 - **`.github/CODEOWNERS`**: makes you the required reviewer for every file, with `terraform/`, `.github/`, `ci/` and `scripts/` listed explicitly. GitHub enforces it through the "code-owner approval" ruleset on `main`.
 - **`.github/workflows/terraform-pr.yml`**: runs on every PR: per changed stack it runs fmt → validate → tflint → checkov → plan → scope guard, then posts one comment. It assumes the `tf-plan` role over OIDC, runs the `ci/` scripts from the base branch, and its `required` job is the single check the ruleset requires.
 - **`.github/workflows/terraform-apply.yml`**: runs after a merge to `main`. It waits for your approval in the `production` environment, assumes `tf-apply`, re-plans, runs the scope guard again and applies exactly that plan, then posts the result to the merged PR. It applies only `terraform/sandbox/`.
-- **`.github/workflows/optimizer-shadow.yml`**: the scheduled shadow run: it assumes `optimizer-agent-read` over OIDC and runs the graph with no synthesis and no gate. The log only gets counts (`optimizer ci-summary`), and the full results are encrypted (`optimizer seal`) and uploaded as an artifact you fetch with `optimizer fetch-runs`.
+- **`.github/workflows/optimizer-shadow.yml`**: the shadow run in CI, started by hand (no schedule): it assumes `optimizer-agent-read` over OIDC and runs the graph with no synthesis and no gate. The log only gets counts (`optimizer ci-summary`), and the full results are encrypted (`optimizer seal`) and uploaded as an artifact you fetch with `optimizer fetch-runs`.
 
 ## `.optimizer/manifests/`: what each agent PR is allowed to change
 

@@ -66,11 +66,11 @@ short-lived credentials through OIDC.
 
 ## Environment `optimizer-shadow` (M9)
 
-Used by the scheduled shadow run (`.github/workflows/optimizer-shadow.yml`). The agent
+Used by the shadow run, started by hand (`.github/workflows/optimizer-shadow.yml`). The agent
 role's OIDC trust allows exactly this environment (`terraform/infra/oidc.tf`).
 
 - Deployment branches: `main` only.
-- No required reviewers: a scheduled run can't wait for approval, and the job only ever
+- No required reviewers: the job only ever
   gets the read-only `optimizer-agent-read` role.
 - Environment secrets: `AGENT_ROLE_ARN`, `ANTHROPIC_API_KEY`. Repo variable:
   `RESULTS_PUBLIC_KEY` (the public half of `optimizer keygen`; public keys are safe to publish).
