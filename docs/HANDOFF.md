@@ -1,7 +1,7 @@
 # Handoff: AWS optimization agent
 
-State as of **2026-12-02**, `main` at `4ba327e` (PR #22). All PRs are merged and nothing is
-open. 223 tests pass. Read this first, then [README.md](../README.md).
+State as of **2026-12-30**, `main` at `f995790` (PR #28). No PRs are open. 229 tests pass.
+Read this first, then [README.md](../README.md).
 
 ## 1. What this is
 
@@ -32,7 +32,7 @@ Agents never change AWS. Everything they do is read-only.
 9. **Don't invent AWS APIs, Terraform arguments or Action inputs.** Every pin and argument here was checked against docs or schemas.
 10. **Don't touch the AWS SSO configuration.** The 12-hour session is intentional.
 11. **No AWS Organizations or SCPs.**
-12. **Both repos are public.**
+12. **This repo is public.**
     - The account ID comes only from `OPTIMIZER_AWS_ACCOUNT_ID`, and is masked in anything sent to GitHub.
     - CI logs contain counts only, and CI artifacts are encrypted.
 
@@ -164,6 +164,8 @@ M0–M9 from the spec, plus three additions. PR numbers are on `RonnieBoi1996/aw
 | Monitoring (Grafana/Postgres/Tempo, traces, P99 per service) | PR #19 |
 | Decision memory (ledger + R0) | PR #20, `infra/` applied, permissions verified live |
 | S3 data-event detection | PR #22, applied; a denied agent PutObject produced an alert email |
+| `optimizer run --agents`, repo regrouped by pipeline stage, docstrings | PR #28 (includes #25, #26 and #27) |
+| `infra-live` removed; ledger bucket protected from `tf-apply` and workload roles | PR #28; `infra/` applied 2026-12-30, follow-up plan clean |
 
 The latest replay results are all passing:
 - `sandbox-baseline`: 8/8
@@ -172,7 +174,9 @@ The latest replay results are all passing:
 
 ## 5. In progress
 
-One `infra/` change is written but **not applied**: `tf-apply` and the workload boundary are denied changes to the ledger bucket. Apply it by hand (see `infra/README.md`).
+No code or `infra/` change is pending. `infra/` was last applied on 2026-12-30 and matches `main`. CI hasn't used the updated `tf-plan` and `tf-apply` roles yet; the next PR that touches Terraform is their first test.
+
+The sandbox fixtures are **not deployed**. A plan for `sandbox/` shows 19 resources to create, and any merge that touches `sandbox/` starts an apply job that waits for approval. Reject it unless you want the fixtures.
 
 Two things are waiting on time or data:
 
@@ -190,7 +194,7 @@ Two things are waiting on time or data:
 5. **Realized savings are manual,** entered in `runs/realized.yaml` from the bill. "Applied savings" are estimates for merged and applied PRs.
 6. **Agent output is nondeterministic.** For example, the Cost agent once marked an EC2 resize as not affecting availability. The prompt now states that a resize always does. Use `optimizer eval --replay --repeat 3` to check stability after prompt changes.
 7. **The live sandbox has no EC2 fixtures.** They were removed to save money. The oversized and post-mortem EC2 cases are proven on replay only, and the live `cases.yaml` reports them as `not_seeded`.
-8. **Agent PRs can only target this repo's `sandbox/`.** A separate target repo for real workloads (`infra-live`) was planned but never set up, and was removed on 2026-12-14. To add one later, add it to `github.targets` in `config.yaml`, give it the same two Terraform workflows, and add its OIDC subjects to `tf_plan` and `tf_apply` in `infra/oidc.tf`.
+8. **Agent PRs can only target this repo's `sandbox/`.** A separate target repo for real workloads (`infra-live`) was planned but never set up, and was removed from this project on 2026-12-14 (the GitHub repo itself still exists, unused). To add one later, add it to `github.targets` in `config.yaml`, give it the same two Terraform workflows, and add its OIDC subjects to `tf_plan` and `tf_apply` in `infra/oidc.tf`.
 9. **Applying `infra/` locally needs the alert email,** or the SNS subscriptions are destroyed. This happened once.
    - The email is in the git-ignored `infra/alert.auto.tfvars`.
    - Always check a plan for `aws_sns_topic_subscription` destroys before applying.
@@ -199,7 +203,8 @@ Two things are waiting on time or data:
     - Tempo is pinned to 2.10.10, although 3.x exists. 3.x changed its config format.
     - Before upgrading anything, check it's ≥2 weeks old and re-verify.
 12. **CI uses the user's own Anthropic key.** A separate key with a spend limit is recommended for scheduled runs; it's unknown whether the user made one.
-13. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
+13. **CI's AWS login can fail temporarily.** On 2026-12-30 both plan jobs got `Not authorized to perform sts:AssumeRoleWithWebIdentity` although the role's trust was correct, and passed on a re-run with no changes. The cause wasn't found. Re-run the failed jobs before investigating.
+14. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
 
 ## 7. How to run and test
 
@@ -308,7 +313,6 @@ Give R0 its first real decisions and confirm it on a real account run:
    - If nothing gets escalated, there's no answer to record. In that case reject a proposal in `uv run optimizer eval --replay --gate`, or wait for a real escalation in a later run.
    - Replay answers never reach the ledger.
 2. Check that the ledger picked the answer up: `uv run optimizer ledger show` should list it. The sync runs on its own at the end of the run.
-3. After the next scheduled run (Monday 2026-12-07 06:17 UTC):
+3. After the next scheduled run (Mondays; GitHub often starts it hours after 06:17 UTC):
    - run `uv run optimizer fetch-runs`;
    - check the Grafana "Quality and safety" dashboard. "Rule outcomes" should show an **R0 drop** for the change you rejected, and that change should be absent from the run's proposals.
-
