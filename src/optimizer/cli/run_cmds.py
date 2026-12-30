@@ -69,13 +69,13 @@ def handle(args, parser) -> int | None:
     if args.command == "run":
         if not args.dry_run and not args.synthesize:
             parser.error("--no-dry-run needs synthesis (it opens PRs for the written changes)")
-        from optimizer.pipeline.run import execute_run
+        from optimizer.agent_orchestration.run import execute_run
         execute_run(synthesize=args.synthesize, gate=args.gate, open_prs=not args.dry_run, agents=args.agents)
         return 0
     if args.command == "resume":
-        from optimizer.pipeline.run import resume_run
+        from optimizer.agent_orchestration.run import resume_run
         return resume_run(args.run_id)
     if args.command == "pr":
-        from optimizer.pipeline.run import open_pr
+        from optimizer.agent_orchestration.run import open_pr
         return open_pr(args.run_id, args.proposal)
     return None

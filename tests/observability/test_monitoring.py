@@ -12,7 +12,7 @@ from optimizer.core.config import REPO_ROOT
 from optimizer.core.llm import LLM
 from optimizer.observability import monitoring, tracing
 from optimizer.observability.logs import RunLog
-from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.agent_orchestration.graph import Runtime, build_graph
 from fakes import ScriptedClient, block, fake_tools_server, msg, write_service
 
 RID = "20261202T060000Z-mon001"

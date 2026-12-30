@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Work out which Terraform stack directories a PR or push changed.
 
-Stdlib only, so it runs on a bare GitHub runner. Used by both repos:
+Stdlib only, so it runs on a bare GitHub runner. Stacks are given either as a list
+or as a root folder to search:
 
-  this repo:   --stack-dirs infra sandbox
-  infra-live:  --stack-root stacks          (every stacks/<name>/ is a stack)
+  --stack-dirs infra sandbox      (what this repo's workflows use)
+  --stack-root stacks             (every stacks/<name>/ is a stack)
 
 Writes `stacks` (JSON list of {"dir", "slug"}) and `any` (true/false) to
 $GITHUB_OUTPUT when --github-output is given, otherwise prints the JSON.

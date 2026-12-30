@@ -116,7 +116,7 @@ EOF
   set_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}" optimizer-shadow
 
   # The PUBLIC half of `optimizer keygen`'s key: safe to publish, it can only lock.
-  pub=$(uv run --quiet python -c 'from optimizer.seal import load_private, public_pem; print(public_pem(load_private()))')
+  pub=$(uv run --quiet python -c 'from optimizer.ops.seal import load_private, public_pem; print(public_pem(load_private()))')
   printf '%s' "$pub" | gh variable set RESULTS_PUBLIC_KEY --repo "$REPO"
   echo "  set variable RESULTS_PUBLIC_KEY"
 }

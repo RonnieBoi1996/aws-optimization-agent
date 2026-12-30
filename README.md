@@ -5,8 +5,7 @@ proposes **cost**, **least-privilege IAM** and **latency** improvements, deliver
 only as Terraform pull requests. A GitHub Actions pipeline checks each PR, and a
 human approves it before anything is applied.
 
-The full spec is in [CLAUDE_CODE_PROMPT.md](CLAUDE_CODE_PROMPT.md). This README
-grows with each milestone.
+For a file-by-file guide, see [docs/FILES.md](docs/FILES.md).
 
 ## Safety model, in one paragraph
 
@@ -22,7 +21,7 @@ a human.
 | --- | --- |
 | M0 Scaffold (config, logging, LLM wrapper with caching + usage tracking) | done |
 | M1 Bootstrap infra (`infra/`): state bucket, OIDC, 4 roles, boundaries, CloudTrail, alerts | done (applied 2026-11-25) |
-| M2 Terraform PR + apply pipeline (`.github/`, `ci/`, `ci/infra-live/`, `sandbox/`) | done (first CI apply 2026-11-25, PR #2) |
+| M2 Terraform PR + apply pipeline (`.github/`, `ci/`, `sandbox/`) | done (first CI apply 2026-11-25, PR #2) |
 | M3 `aws-insights` cost tools + Cost agent, shadow mode | done (2026-11-25, PR #4) |
 | M4 Sandbox fixtures (`sandbox/fixtures.tf`) + eval (`evals/`, `optimizer eval`) | done (2026-11-26, PRs #5, #6); first full eval 2026-12-01: precision 100%, recall 67% (fixture fix in PR #10) |
 | M5 IaC synthesizer + `optimizer pr` (GitHub App, GitHub + Terraform MCP servers) | done (2026-12-01; first agent PR #8, applied) |
@@ -31,8 +30,8 @@ a human.
 | M7 Conflicts, rules R1–R8, human gate (`interrupt()`), SQLite checkpointer, `optimizer resume` | done (2026-12-02, PR #16) |
 | M8 Latency agent, latency tools, Lambda rightsizing (cost), R6/R7 replay case, sandbox Lambda | done (2026-12-02, PR #17; live check: cold-start metric filter and latency tools verified on the sandbox Lambda) |
 | M9 Scheduled shadow run (OIDC), sealed results, `report`, `audit-writes` | done (2026-12-02, PR #18; first scheduled run passed) |
-| Monitoring: Grafana + Postgres + Tempo (local), timings, traces, P99 per service | in review (PR #19) |
-| Decision memory: ledger + rule R0 (don't re-propose what you already decided) | in review |
+| Monitoring: Grafana + Postgres + Tempo (local), timings, traces, P99 per service | done (2026-12-02, PR #19) |
+| Decision memory: ledger + rule R0 (don't re-propose what you already decided) | done (2026-12-02, PR #20) |
 
 ## Setup
 
@@ -219,7 +218,7 @@ uv run optimizer report --days 30 --github
 AWS_PROFILE=view-only uv run optimizer report --days 30 --github --cloudtrail
 ```
 
-The nine metrics from section 10: run failure rate; validation failure rate (and invented
+It reports nine metrics: run failure rate; validation failure rate (and invented
 ARNs); acceptance per agent; human override rate per rule; estimated vs realized savings
 (write realized ones in `runs/realized.yaml`); **write calls by the agent role (must be 0)**;
 spend per run; prompt-cache hit ratio per agent; CI failures per step for the agent's PRs.
@@ -417,7 +416,7 @@ src/optimizer/            one folder per pipeline stage:
   cli/                    `optimizer` command: run_cmds (run, resume, pr), eval_cmds, ops_cmds
   core/                   config.py (loads + validates config.yaml), schemas.py (pydantic),
                           llm.py (Anthropic wrapper: prompt layout, caching, usage, token budget)
-  pipeline/               graph.py (LangGraph workflow), run.py (run / resume / checkpoint),
+  agent_orchestration/    graph.py (LangGraph workflow), run.py (run / resume / checkpoint),
                           context.py (tags -> service -> constraints + docs), output.py
   agents/                 loop.py (the tool-use loop every agent runs), and one folder per agent:
     cost/, iam/, latency/   agent.py (prompt + settings), tools.py (AWS queries),
@@ -431,8 +430,8 @@ src/optimizer/            one folder per pipeline stage:
   evaluation/             live.py (`optimizer eval`, scores against evals/live/cases.yaml), replay.py
   observability/          logs.py (console + runs/<run_id>.jsonl), tracing.py, monitoring.py, report.py
   ops/                    audit.py (CloudTrail write audit), seal.py (encrypted CI results), smoke.py
-tests/                    pytest, fully offline; tests/<area>/ mirrors src/optimizer/<area>/,
-                          shared doubles in tests/fakes.py
+tests/                    pytest, fully offline; tests/<area>/ mirrors src/optimizer/<area>/
+                          (tests/pipeline/ covers agent_orchestration/), shared doubles in tests/fakes.py
 runs/, out/               run logs and dry-run outputs (git-ignored)
 context/                  per-service constraints.yaml + docs (see context/README.md)
 infra/                    bootstrap Terraform stack, applied by hand with admin (see infra/README.md)
@@ -442,7 +441,6 @@ monitoring/               local Grafana + Postgres + Tempo; dashboards as code i
 .github/workflows/        terraform-pr.yml (checks + plan + comment), terraform-apply.yml, optimizer-shadow.yml
 ci/                       stdlib-only pipeline scripts: stack detection, plan summary, scope guard,
                           PR comment, masking (kept at ci/*.py: PRs run them from a trusted checkout of main)
-ci/infra-live/            copy-ready pipeline for infra-live (generated by ci/infra-live/sync.py)
 docs/                     HANDOFF.md, setup/ (GitHub App, repository settings)
 scripts/github_setup.sh   repo settings, environment, secrets, rulesets (docs/setup/github-setup.md)
 scripts/sandbox_destroy.sh  destroy the sandbox stack (you run it, with admin SSO)

@@ -1,6 +1,6 @@
 # GitHub setup for the Terraform pipeline
 
-Applies to both repos (`aws-optimization-agent` and `infra-live`). Everything
+For `aws-optimization-agent`. Everything
 below is applied by [scripts/github_setup.sh](../../scripts/github_setup.sh), so
 this page explains *what* it sets and *why*.
 
@@ -8,7 +8,6 @@ this page explains *what* it sets and *why*.
 export OPTIMIZER_AWS_ACCOUNT_ID=...   # already in your env file
 aws sso login --profile AdministratorAccess-$OPTIMIZER_AWS_ACCOUNT_ID
 scripts/github_setup.sh RonnieBoi1996/aws-optimization-agent all
-scripts/github_setup.sh RonnieBoi1996/infra-live all
 ```
 
 ## Rulesets on `main`

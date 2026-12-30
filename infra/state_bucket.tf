@@ -1,4 +1,4 @@
-# S3 bucket holding Terraform state for every stack (infra/, sandbox/, infra-live).
+# S3 bucket holding Terraform state for every stack (infra/, sandbox/).
 # Locking uses S3-native lock files (use_lockfile = true), so there is no DynamoDB table.
 
 resource "aws_s3_bucket" "state" {

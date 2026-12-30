@@ -15,8 +15,8 @@ from optimizer.agents.loop import SUBMIT_TOOL_NAME, run_tool_loop
 from optimizer.core.config import load_config
 from optimizer.core.llm import LLM, build_request
 from optimizer.observability.logs import RunLog
-from optimizer.pipeline.context import load_context
-from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.agent_orchestration.context import load_context
+from optimizer.agent_orchestration.graph import Runtime, build_graph
 from optimizer.safety.protection import protection_reason
 from optimizer.safety.validate import validate
 
@@ -106,6 +106,7 @@ def test_system_prompt_has_nothing_volatile():
     (f"arn:aws:iam::{ACCT}:role/optimizer/tf-apply", True),
     (f"arn:aws:iam::{ACCT}:policy/optimizer/workload-boundary", True),
     ("arn:aws:s3:::tfstate-123456789012-eu-west-1", True),
+    ("arn:aws:s3:::optimizer-ledger-123456789012-eu-west-1", True),
     (f"arn:aws:sns:us-east-1:{ACCT}:optimizer-readonly-role-writes", True),
     (f"arn:aws:iam::{ACCT}:role/workload/app", False),
     (VOL, False),

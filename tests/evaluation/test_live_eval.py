@@ -191,7 +191,7 @@ def test_find_seeded_uses_tags_skips_terminated_and_snapshots():
 def test_repo_context_loads_with_fixture_services():
     """The committed context/ must parse; a typo there would only show up in a live run."""
     from optimizer.core.config import REPO_ROOT
-    from optimizer.pipeline.context import load_context
+    from optimizer.agent_orchestration.context import load_context
     ctx = load_context(REPO_ROOT / "context", {ARN["instance/i-pm"]: {"service": "sandbox-reports"},
                                               ARN["volume/vol-keep"]: {"service": "sandbox", "Name": "sandbox-archive-vol"}})
     assert set(ctx.services) == {"_default", "sandbox", "sandbox-reports"}

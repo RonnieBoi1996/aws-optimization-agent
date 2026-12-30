@@ -15,7 +15,7 @@ to this stack's state, so it can't widen its own permissions.
 | Role `tf-plan` | `terraform plan` on PRs in both repos. `ReadOnlyAccess`, minus data-plane reads, plus state read and lock-file write |
 | Role `tf-apply` | `terraform apply` from the `production` environment of both repos. `PowerUserAccess` + IAM only under `/workload/` with a required boundary. Denied: optimizer roles, detection, state/audit bucket config |
 | Role `view-only` | Your daily browsing role (`ViewOnlyAccess`) |
-| Policy `workload-boundary` | Every role created in infra-live must carry it. Blocks IAM writes, org/account changes, the state and audit buckets, and the detection resources |
+| Policy `workload-boundary` | Every role `tf-apply` creates (sandbox/) must carry it. Blocks IAM writes, org/account changes, the state, audit and ledger buckets, and the detection resources |
 | CloudTrail trail + bucket | Multi-region management events. EventBridge needs an active trail. Logs expire after 90 days |
 | EventBridge → SNS, in eu-west-1 **and** us-east-1 | Emails you when `optimizer-agent-read`, `tf-plan` or `view-only` makes any write call (even a denied one). IAM/STS events arrive in us-east-1. S3 *object* writes are data events, which the trail logs only for `optimizer-agent-read` and `view-only` (advanced event selector; `tf-plan` legitimately writes lock files) |
 | Compute Optimizer opt-in | Free tier. The Cost agent reads its recommendations |
@@ -115,9 +115,9 @@ AWS_PROFILE=agent-dev aws sns create-topic --name optimizer-detection-test      
 AWS_PROFILE=agent-dev aws iam create-user --user-name optimizer-detection-test      # us-east-1 alert
 ```
 
-## Rules for infra-live (the target repo)
+## Rules for IAM roles that CI creates
 
-Every IAM role created there must have:
+Every IAM role `tf-apply` creates (in `sandbox/`, see `sandbox/iam.tf`) must have:
 
 ```hcl
 path                 = "/workload/"

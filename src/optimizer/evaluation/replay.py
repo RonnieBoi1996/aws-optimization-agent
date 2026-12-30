@@ -333,7 +333,7 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
     """
     from optimizer.core.llm import LLM
     from optimizer.observability.logs import RunLog, new_run_id
-    from optimizer.pipeline.graph import Runtime, build_graph
+    from optimizer.agent_orchestration.graph import Runtime, build_graph
 
     cfg = config.model_copy(update={
         "aws": config.aws.model_copy(update={"account_id": scenario.account_id, "region": scenario.region}),
@@ -355,7 +355,7 @@ def run_scenario(config: Config, scenario: Scenario, client: Any = None,
         with tracer.start_as_current_span("run", attributes={"run_id": run_id, "scenario": scenario.id}):
             final = asyncio.run(build_graph(rt).ainvoke({"run_id": run_id}))
     else:
-        from optimizer.pipeline.run import drive
+        from optimizer.agent_orchestration.run import drive
         rt.gate = True
         db = cfg.resolve(cfg.paths.runs_dir) / "replay-checkpoints.sqlite"
         final = asyncio.run(drive(rt, run_id, {"run_id": run_id, "options": {}}, reviewer, db))

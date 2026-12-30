@@ -15,7 +15,7 @@ from optimizer.agents.iam.tools import IamClients, analyze_policy
 from optimizer.agents.loop import SUBMIT_TOOL_NAME
 from optimizer.core.llm import LLM, build_request
 from optimizer.observability.logs import RunLog
-from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.agent_orchestration.graph import Runtime, build_graph
 from optimizer.safety.protection import protection_reason
 from fakes import FakeTagging, block, fake_tools_server, msg, proposal, script_happy, write_service
 

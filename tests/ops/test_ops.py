@@ -1,8 +1,11 @@
 """M9 ops: sealing results for a public repo, the CloudTrail write audit, the
 report metrics, and the counts-only public summary. No AWS, no GitHub."""
 
+import importlib
 import json
 import os
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -212,3 +215,13 @@ def test_public_summary_has_counts_but_no_identifiers(tmp_path):
     text = report.public_summary(runs)
     assert "proposals: 1 (cost 1)" in text and "rules: R6 1" in text and "$0.0500" in text
     assert ACCT not in text and "vol-secret" not in text and "sandbox-data-1" not in text
+
+
+def test_setup_script_imports_resolve():
+    """scripts/github_setup.sh imports optimizer code inline, where a moved module goes unnoticed."""
+    script = Path(__file__).parents[2] / "scripts" / "github_setup.sh"
+    imports = re.findall(r"from (optimizer[\w.]*) import ([\w, ]+)", script.read_text(encoding="utf-8"))
+    assert imports
+    for module, names in imports:
+        for name in names.split(","):
+            assert hasattr(importlib.import_module(module), name.strip()), f"{module}.{name.strip()}"

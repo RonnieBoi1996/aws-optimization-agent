@@ -68,8 +68,6 @@ github:
   targets:
     aws-optimization-agent:
       stacks: ["sandbox"]
-    infra-live:
-      stacks: ["stacks/*"]
   # Official GitHub MCP server v2.1.0, pinned by digest. Started per PR with only
   # the tools the publisher uses (no merge tool exists in that process).
   mcp_image: ghcr.io/github/github-mcp-server@sha256:f6056fc10bfffcc8c81a6417a2e9ca12808647e8dd6049642a4feaadee0e0f8a

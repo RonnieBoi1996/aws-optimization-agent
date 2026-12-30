@@ -26,7 +26,7 @@ from optimizer.core.llm import LLM
 from optimizer.observability.logs import RunLog, new_run_id, setup_logging
 from optimizer.observability.monitoring import auto_ingest
 from optimizer.observability.tracing import attach_run_log, setup_tracing, tracer
-from optimizer.pipeline.graph import Runtime, build_graph
+from optimizer.agent_orchestration.graph import Runtime, build_graph
 from optimizer.safety.validate import make_exists_fn
 
 log = logging.getLogger(__name__)

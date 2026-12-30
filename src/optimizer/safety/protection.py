@@ -3,7 +3,7 @@
 Two kinds:
 1. The optimizer's own identity and safety net, which is fixed and the same
    in every account: its IAM roles and policies, the GitHub OIDC provider, the
-   state and audit buckets, the trail, the alert rules and topics.
+   state, audit and decision-ledger buckets, the trail, the alert rules and topics.
 2. Per-service `do_not_touch` entries from constraints.yaml: an ARN, an fnmatch
    pattern over ARNs, or `tag:Key=Value`. Tag entries exist because many ARNs
    (EBS volumes, instances) contain only a random ID that isn't known until the
@@ -24,6 +24,7 @@ OWN_IDENTITY_PATTERNS = (
     "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
     "arn:aws:s3:::tfstate-*",
     "arn:aws:s3:::cloudtrail-*",
+    "arn:aws:s3:::optimizer-ledger-*",
     "arn:aws:cloudtrail:*:*:trail/optimizer-*",
     "arn:aws:events:*:*:rule/optimizer-*",
     "arn:aws:sns:*:*:optimizer-*",

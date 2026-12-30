@@ -25,7 +25,7 @@ from optimizer.delivery.synthesis.synthesizer import SUBMIT, Synthesizer, build_
 from optimizer.observability.logs import RunLog
 from fakes import ScriptedClient, block, msg, proposal
 
-TARGETS = {"aws-optimization-agent": ["sandbox"], "infra-live": ["stacks/*"]}
+TARGETS = {"aws-optimization-agent": ["sandbox"], "other-infra": ["stacks/*"]}
 ACCT = "123456789012"
 needs_tf = pytest.mark.skipif(shutil.which("terraform") is None, reason="terraform not installed")
 
@@ -109,11 +109,11 @@ DELETE_DATA = [{"address": 'terraform_data.vol["data"]', "actions": ["delete"]}]
     ("aws-optimization-agent", "sandbox", True),
     ("aws-optimization-agent", "infra", False),        # the agent's own roles
     ("aws-optimization-agent", ".github", False),
-    ("infra-live", "stacks/app", True),
-    ("infra-live", ".github/workflows", False),
-    ("infra-live", ".optimizer/manifests", False),     # code writes manifests, not the model
-    ("infra-live", "modules/vpc", False),              # not a configured stack
-    ("infra-live", "stacks/../infra", False),
+    ("other-infra", "stacks/app", True),
+    ("other-infra", ".github/workflows", False),
+    ("other-infra", ".optimizer/manifests", False),     # code writes manifests, not the model
+    ("other-infra", "modules/vpc", False),              # not a configured stack
+    ("other-infra", "stacks/../infra", False),
     ("someone-else", "stacks/app", False),
 ])
 def test_check_stack(repo_name, stack, ok):
@@ -522,7 +522,7 @@ def test_app_jwt_and_scoped_installation_token(tmp_path, monkeypatch):
     monkeypatch.setenv("OPTIMIZER_GITHUB_APP_INSTALLATION_ID", "7")
     monkeypatch.setenv("OPTIMIZER_GITHUB_APP_KEY_FILE", str(key_file))
     with pytest.raises(RuntimeError, match="chmod 600"):
-        github_app.installation_token("infra-live")
+        github_app.installation_token("other-infra")
     key_file.chmod(0o600)
 
     seen = {}
@@ -566,8 +566,8 @@ def test_app_jwt_and_scoped_installation_token(tmp_path, monkeypatch):
         seen.update(url=req.full_url, body=json.loads(req.data), auth=req.get_header("Authorization"))
         return Resp()
 
-    assert github_app.installation_token("infra-live", opener=opener) == "ghs_test"
+    assert github_app.installation_token("other-infra", opener=opener) == "ghs_test"
     assert seen["url"].endswith("/app/installations/7/access_tokens")
-    assert seen["body"] == {"repositories": ["infra-live"],
+    assert seen["body"] == {"repositories": ["other-infra"],
                             "permissions": {"contents": "write", "pull_requests": "write"}}
     assert seen["auth"].startswith("Bearer ")

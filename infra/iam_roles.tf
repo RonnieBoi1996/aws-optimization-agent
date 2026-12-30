@@ -210,7 +210,7 @@ resource "aws_iam_role_policy" "tf_plan" {
 
 # =============================================================================
 # tf-apply: GitHub Actions on push to main, `production` environment only.
-# Applies sandbox/ and infra-live. It can NOT apply infra/ (this stack): it is
+# Applies sandbox/. It can NOT apply infra/ (this stack): it is
 # denied every write to /optimizer/, so it can never widen its own permissions.
 # infra/ is applied by you, with your admin profile.
 # =============================================================================
@@ -315,7 +315,9 @@ data "aws_iam_policy_document" "tf_apply" {
   }
 
   statement {
-    sid    = "DenyReconfiguringStateAndAuditBuckets"
+    # The ledger bucket's policy is what limits object writes to optimizer-ledger-writer,
+    # so CI must not be able to change that policy (or turn off versioning).
+    sid    = "DenyReconfiguringStateAuditAndLedgerBuckets"
     effect = "Deny"
     actions = [
       "s3:DeleteBucket",
@@ -330,6 +332,7 @@ data "aws_iam_policy_document" "tf_apply" {
     resources = [
       aws_s3_bucket.state.arn,
       "arn:${local.partition}:s3:::${local.cloudtrail_bucket_name}",
+      aws_s3_bucket.ledger.arn,
     ]
   }
 

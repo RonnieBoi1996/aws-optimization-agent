@@ -34,22 +34,10 @@ variable "agent_repo_id" {
   default     = "1471601401"
 }
 
-variable "infra_repo_id" {
-  description = "Numeric ID of the infra-live repo."
-  type        = string
-  default     = "1471601531"
-}
-
 variable "agent_repo" {
   description = "This repo (agent code + infra/ + sandbox/)."
   type        = string
   default     = "aws-optimization-agent"
-}
-
-variable "infra_repo" {
-  description = "Target infrastructure repo the agent opens PRs against."
-  type        = string
-  default     = "infra-live"
 }
 
 variable "sso_admin_role_pattern" {

@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from optimizer.cli import main as cli
-from optimizer.pipeline import run as run_mod
+from optimizer.agent_orchestration import run as run_mod
 
 
 def test_agents_flag_is_parsed_deduped_and_passed_through(monkeypatch):

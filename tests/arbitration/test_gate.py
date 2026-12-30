@@ -12,8 +12,8 @@ from optimizer.core.config import REPO_ROOT
 from optimizer.core.llm import LLM
 from optimizer.evaluation.replay import load_scenario, replay_servers
 from optimizer.observability.logs import RunLog
-from optimizer.pipeline.graph import Runtime
-from optimizer.pipeline.run import drive
+from optimizer.agent_orchestration.graph import Runtime
+from optimizer.agent_orchestration.run import drive
 from fakes import block, msg, proposal
 
 BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"

@@ -41,8 +41,8 @@ from optimizer.core.llm import LLM
 from optimizer.core.schemas import Proposal, ServiceConstraints
 from optimizer.observability.logs import RunLog
 from optimizer.observability.tracing import traced_node
-from optimizer.pipeline.context import DEFAULT_SERVICE, LoadedContext, ServiceContext, fetch_tag_map, load_context
-from optimizer.pipeline.output import write_outputs
+from optimizer.agent_orchestration.context import DEFAULT_SERVICE, LoadedContext, ServiceContext, fetch_tag_map, load_context
+from optimizer.agent_orchestration.output import write_outputs
 from optimizer.safety.scrub import untrusted_block
 from optimizer.safety.validate import ExistsFn, validate
 

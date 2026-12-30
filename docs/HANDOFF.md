@@ -1,8 +1,7 @@
 # Handoff: AWS optimization agent
 
 State as of **2026-12-02**, `main` at `4ba327e` (PR #22). All PRs are merged and nothing is
-open. 223 tests pass. Read this first, then [README.md](../README.md). The original
-specification is [CLAUDE_CODE_PROMPT.md](../CLAUDE_CODE_PROMPT.md).
+open. 223 tests pass. Read this first, then [README.md](../README.md).
 
 ## 1. What this is
 
@@ -58,7 +57,7 @@ Agents never change AWS. Everything they do is read-only.
            write_output         out/<run_id>/  (summary.md, *.json, changes/)
 ```
 
-Code: `src/optimizer/pipeline/graph.py`. Driver, checkpointing and resume: `src/optimizer/pipeline/run.py`.
+Code: `src/optimizer/agent_orchestration/graph.py`. Driver, checkpointing and resume: `src/optimizer/agent_orchestration/run.py`.
 
 ### The agents
 
@@ -173,7 +172,9 @@ The latest replay results are all passing:
 
 ## 5. In progress
 
-Nothing is mid-change. Two things are waiting on time or data:
+One `infra/` change is written but **not applied**: `tf-apply` and the workload boundary are denied changes to the ledger bucket. Apply it by hand (see `infra/README.md`).
+
+Two things are waiting on time or data:
 
 - **The ledger is empty** (0 entries). Gate answers made before PR #20 have no `change_kind`, so they can't be matched. It fills as escalations get answered.
 - **R0 hasn't been seen on a real account run yet.** It's proven on replay and in unit tests only.
@@ -189,10 +190,7 @@ Nothing is mid-change. Two things are waiting on time or data:
 5. **Realized savings are manual,** entered in `runs/realized.yaml` from the bill. "Applied savings" are estimates for merged and applied PRs.
 6. **Agent output is nondeterministic.** For example, the Cost agent once marked an EC2 resize as not affecting availability. The prompt now states that a resize always does. Use `optimizer eval --replay --repeat 3` to check stability after prompt changes.
 7. **The live sandbox has no EC2 fixtures.** They were removed to save money. The oversized and post-mortem EC2 cases are proven on replay only, and the live `cases.yaml` reports them as `not_seeded`.
-8. **`infra-live` (the target repo) isn't set up.**
-   - Its workflows aren't copied from `ci/infra-live/`.
-   - `scripts/github_setup.sh` hasn't been run on it.
-   - Agent PRs currently go only to this repo's `sandbox/`.
+8. **Agent PRs can only target this repo's `sandbox/`.** A separate target repo for real workloads (`infra-live`) was planned but never set up, and was removed on 2026-12-14. To add one later, add it to `github.targets` in `config.yaml`, give it the same two Terraform workflows, and add its OIDC subjects to `tf_plan` and `tf_apply` in `infra/oidc.tf`.
 9. **Applying `infra/` locally needs the alert email,** or the SNS subscriptions are destroyed. This happened once.
    - The email is in the git-ignored `infra/alert.auto.tfvars`.
    - Always check a plan for `aws_sns_topic_subscription` destroys before applying.
@@ -225,7 +223,7 @@ The env file is sourced by `~/.zshrc`, but an old terminal may predate it. It pr
 **Tests and evals:**
 
 ```bash
-uv run pytest -q                                   # 223 tests, no AWS, no model
+uv run pytest -q                                   # no AWS, no model
 uv run optimizer eval --replay                     # all replay scenarios, real model, ~$0.25
 uv run optimizer eval --replay --scenario ledger --repeat 3
 uv run optimizer eval --replay --gate              # answer escalations yourself
@@ -287,7 +285,7 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 | `context/<service>/` | `constraints.yaml` + `docs/` per service (untrusted data for the agents) |
 | `src/optimizer/cli/` | `optimizer` command: `run_cmds` (run, resume, pr), `eval_cmds`, `ops_cmds` |
 | `src/optimizer/core/` | config, data shapes (`schemas.py`), the model client (`llm.py`) |
-| `src/optimizer/pipeline/` | the LangGraph graph; run / resume / checkpoint (`runs/checkpoints.sqlite`); context loading; outputs |
+| `src/optimizer/agent_orchestration/` | the LangGraph graph; run / resume / checkpoint (`runs/checkpoints.sqlite`); context loading; outputs |
 | `src/optimizer/agents/` | `loop.py` (the shared tool loop) + `cost/`, `iam/`, `latency/`, each with `agent.py`, `tools.py`, `server.py` |
 | `src/optimizer/aws/` | read-only session with identity check, pricing, cache |
 | `src/optimizer/safety/` | secret scrubbing, protected resources (R1), validation |
@@ -295,10 +293,10 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 | `src/optimizer/delivery/` | `synthesis/` (synthesizer, edits, checks, paths), `github/` (App auth, publisher), PR text |
 | `src/optimizer/evaluation/` | live eval (`evals/live/cases.yaml`), replay (`evals/replay/*.yaml`) |
 | `src/optimizer/observability/`, `ops/` | run logs, tracing, monitoring ingest, report; write audit, sealed results, smoke test |
-| `tests/<area>/` | mirrors `src/optimizer/<area>/`; shared doubles in `tests/fakes.py`; CI script tests in `tests/ci/` |
+| `tests/<area>/` | mirrors `src/optimizer/<area>/` (`tests/pipeline/` covers `agent_orchestration/`); shared doubles in `tests/fakes.py`; CI script tests in `tests/ci/` |
 | `monitoring/` | docker compose, Grafana provisioning, dashboards as code (`grafana/generate.py`) |
 | `infra/`, `sandbox/` | Terraform: applied by hand / by CI |
-| `ci/`, `.github/workflows/` | CI scripts (stay at `ci/*.py`: the PR workflow runs them from a trusted checkout of main) and workflows; `ci/infra-live/` = workflow copies for infra-live |
+| `ci/`, `.github/workflows/` | CI scripts (stay at `ci/*.py`: the PR workflow runs them from a trusted checkout of main) and workflows |
 | `runs/<run_id>.jsonl`, `out/<run_id>/` | run logs (source of truth) and outputs; both git-ignored |
 | `~/.config/aws-optimizer/` | env file, GitHub App key, results key, monitoring passwords (all 600, never committed) |
 
@@ -314,4 +312,3 @@ Give R0 its first real decisions and confirm it on a real account run:
    - run `uv run optimizer fetch-runs`;
    - check the Grafana "Quality and safety" dashboard. "Rule outcomes" should show an **R0 drop** for the change you rejected, and that change should be absent from the run's proposals.
 
-After that, the larger next item is open question 8: setting up `infra-live`, so the agents can open PRs against real workloads.

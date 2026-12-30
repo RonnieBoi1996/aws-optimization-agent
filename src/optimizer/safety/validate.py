@@ -22,7 +22,7 @@ from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
 from optimizer.core.schemas import AgentName, AgentProposal, Proposal, Rejected, UnmanagedFinding
-from optimizer.pipeline.context import LoadedContext
+from optimizer.agent_orchestration.context import LoadedContext
 from optimizer.safety.protection import protection_reason
 
 ExistsFn = Callable[[str], bool | None]  # True / False / None = can't check this type

@@ -32,7 +32,7 @@ and to `contents` + `pull_requests` write.
 4. On the App's page: **Private keys** → **Generate a private key**. A `.pem` file
    downloads. Treat it like a password.
 5. Left menu → **Install App** → **Install** → **Only select repositories** →
-   `aws-optimization-agent` and `infra-live` → **Install**.
+   `aws-optimization-agent` → **Install**.
 
 ## Store the key
 
