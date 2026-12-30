@@ -1,6 +1,6 @@
 # Handoff: AWS optimization agent
 
-State as of **2026-12-30**, `main` at `f995790` (PR #28). No PRs are open. 229 tests pass.
+State as of **2026-12-30**, `main` at `f995790` (PR #28) plus the new directory layout (section 4). 233 tests pass.
 Read this first, then [README.md](../README.md).
 
 ## 1. What this is
@@ -17,18 +17,18 @@ Agents never change AWS. Everything they do is read-only.
    - They run as `optimizer-agent-read`.
    - Their only write is a PR on a feature branch, made by the GitHub App.
 2. **Only CI applies Terraform,** using `tf-apply`, and only after a human merges.
-   - CI applies `sandbox/` only.
-   - `infra/` is applied by hand, with the admin SSO profile.
+   - CI applies `terraform/sandbox/` only.
+   - `terraform/infra/` is applied by hand, with the admin SSO profile.
 3. **No merge rights for the agent.** The App can't approve, can't merge, and isn't on the bypass list.
 4. **The optimizer's own identity is off-limits.** This means `/optimizer/` roles and policies, CI roles, detection resources, and their files.
-   - Enforced by `src/optimizer/safety/protection.py` (R1).
-   - Also by `src/optimizer/delivery/synthesis/paths.py`, where only `sandbox/` is editable in this repo.
-5. **Arbitration is deterministic Python** (`src/optimizer/arbitration/rules.py`). No model decides.
+   - Enforced by `app/src/optimizer/safety/protection.py` (R1).
+   - Also by `app/src/optimizer/delivery/synthesis/paths.py`, where only `terraform/sandbox/` is editable in this repo.
+5. **Arbitration is deterministic Python** (`app/src/optimizer/arbitration/rules.py`). No model decides.
 6. **No vector DB or RAG.** Decision memory is an exact-match ledger (see section 3).
 7. **All AWS data, repo files, tags and docs are untrusted.**
    - They're wrapped in `<untrusted_data>` (`scrub.untrusted_block`).
    - Secrets are scrubbed before prompts and logs.
-8. **Never run `terraform apply` yourself.** The only exception is `sandbox/` or `infra/`, and only when the user asks at that moment.
+8. **Never run `terraform apply` yourself.** The only exception is `terraform/sandbox/` or `terraform/infra/`, and only when the user asks at that moment.
 9. **Don't invent AWS APIs, Terraform arguments or Action inputs.** Every pin and argument here was checked against docs or schemas.
 10. **Don't touch the AWS SSO configuration.** The 12-hour session is intentional.
 11. **No AWS Organizations or SCPs.**
@@ -39,7 +39,7 @@ Agents never change AWS. Everything they do is read-only.
 ## 2. Architecture
 
 ```
-            load_context  (tags -> service -> context/<svc>/constraints.yaml + docs;
+            load_context  (tags -> service -> app/context/<svc>/constraints.yaml + docs;
                  |         P99 snapshot per SLA service; decision ledger from S3)
    +-------------+--------------+
  cost_agent   iam_agent   latency_agent     parallel; each has ONLY its own MCP tool server
@@ -57,24 +57,24 @@ Agents never change AWS. Everything they do is read-only.
            write_output         out/<run_id>/  (summary.md, *.json, changes/)
 ```
 
-Code: `src/optimizer/agent_orchestration/graph.py`. Driver, checkpointing and resume: `src/optimizer/agent_orchestration/run.py`.
+Code: `app/src/optimizer/agent_orchestration/graph.py`. Driver, checkpointing and resume: `app/src/optimizer/agent_orchestration/run.py`.
 
 ### The agents
 
-All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Each has its own aws-insights MCP server and talks to the model through the Anthropic SDK directly (`src/optimizer/core/llm.py`, prompt caching).
+All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Each has its own aws-insights MCP server and talks to the model through the Anthropic SDK directly (`app/src/optimizer/core/llm.py`, prompt caching).
 
 | Agent | File | Tools (MCP server) | Proposes |
 | --- | --- | --- | --- |
-| Cost | `src/optimizer/agents/cost/agent.py` | `agents/cost/server.py`: `get_idle_ec2`, `get_unattached_ebs`, `get_rightsizing_recommendations` (Compute Optimizer EC2), `get_lambda_rightsizing` (Compute Optimizer Lambda, with projected P99 increase), `get_storage_class_candidates`, `get_cost_by_service` (Cost Explorer, cached 6 h) | delete, stop, resize_down, storage_class |
-| IAM | `src/optimizer/agents/iam/agent.py` | `agents/iam/server.py`: `list_roles_summary`, `get_role_permissions` (with deterministic breadth findings), `get_policy_validation` (Access Analyzer + breadth check), `get_unused_permissions` (off: billed per role) | narrow_permissions (inline/customer policy only; boundary, trust and path frozen) |
-| Latency | `src/optimizer/agents/latency/agent.py` | `agents/latency/server.py`: `get_p99_by_service` (Lambda Duration / ALB P99), `get_lambda_cold_starts`, `get_rds_top_waits` (Performance Insights by wait event, never by SQL) | resize_up (Lambda memory) |
+| Cost | `app/src/optimizer/agents/cost/agent.py` | `agents/cost/server.py`: `get_idle_ec2`, `get_unattached_ebs`, `get_rightsizing_recommendations` (Compute Optimizer EC2), `get_lambda_rightsizing` (Compute Optimizer Lambda, with projected P99 increase), `get_storage_class_candidates`, `get_cost_by_service` (Cost Explorer, cached 6 h) | delete, stop, resize_down, storage_class |
+| IAM | `app/src/optimizer/agents/iam/agent.py` | `agents/iam/server.py`: `list_roles_summary`, `get_role_permissions` (with deterministic breadth findings), `get_policy_validation` (Access Analyzer + breadth check), `get_unused_permissions` (off: billed per role) | narrow_permissions (inline/customer policy only; boundary, trust and path frozen) |
+| Latency | `app/src/optimizer/agents/latency/agent.py` | `agents/latency/server.py`: `get_p99_by_service` (Lambda Duration / ALB P99), `get_lambda_cold_starts`, `get_rds_top_waits` (Performance Insights by wait event, never by SQL) | resize_up (Lambda memory) |
 
 **Common to all three:**
 - Each tool server runs as a subprocess and refuses to start unless it runs as `optimizer-agent-read` (`aws/session.py`).
 - Tool names and descriptions are fixed text, so prompt caching works.
 - The same `build_server()` serves live AWS (`Live*Tools`) and the replay eval.
 
-**Synthesizer** (`src/optimizer/delivery/`): Sonnet with the Terraform docs MCP server.
+**Synthesizer** (`app/src/optimizer/delivery/`): Sonnet with the Terraform docs MCP server.
 - It turns one approved proposal into exact search-and-replace edits.
 - Code then checks them (`delivery/synthesis/checks.py`):
   - only `.tf` files, and only inside the stack;
@@ -84,7 +84,7 @@ All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Ea
   - `terraform fmt` and `validate`.
 - `optimizer pr` (`delivery/github/publisher.py`) opens the PR through the official GitHub MCP server, acting as the GitHub App.
 
-### Rules (`src/optimizer/arbitration/rules.py`, first match wins)
+### Rules (`app/src/optimizer/arbitration/rules.py`, first match wins)
 
 | Rule | When | Outcome |
 | --- | --- | --- |
@@ -98,9 +98,9 @@ All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Ea
 | R7 | a latency fix that costs money: approve up to $20/month; else | escalate |
 | R8 | nothing matched | escalate |
 
-The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can override them in `context/<svc>/constraints.yaml`.
+The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can override them in `app/context/<svc>/constraints.yaml`.
 
-### Infrastructure (`infra/`, applied by hand with the admin profile)
+### Infrastructure (`terraform/infra/`, applied by hand with the admin profile)
 
 | Resource | Purpose |
 | --- | --- |
@@ -121,7 +121,7 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | Workflow | What it does |
 | --- | --- |
 | `terraform-pr.yml` | Per changed stack: fmt, init, validate, tflint, checkov, plan, scope guard (`ci/scope_guard.py`: an agent PR may touch only the addresses in its `.optimizer/manifests/<id>.json`), plan comment |
-| `terraform-apply.yml` | On push to `main`: applies `sandbox/` only, after approval in the `production` environment |
+| `terraform-apply.yml` | On push to `main`: applies `terraform/sandbox/` only, after approval in the `production` environment |
 | `optimizer-shadow.yml` | Mondays 06:17 UTC and on demand. Runs `optimizer run --no-synth --no-gate` as the agent role over OIDC, environment `optimizer-shadow`. The log shows counts only; results are uploaded as the encrypted `sealed-results` artifact. |
 
 ## 3. Decisions made, and why
@@ -136,12 +136,13 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | Replay eval is the main way to test agents | Live fixtures cost money and need ~48 h of metrics, and each can only be used once. Replay gives identical inputs every run for ~$0.10. Live runs are kept as same-day smoke tests when tools or AWS APIs change. |
 | Gate brief built by code, not Sonnet | It shows exactly what the rules saw, invents nothing and costs nothing. This deviates from spec §3; the user was told. |
 | R3/R4/R6 interpretation choices | Documented at the top of `rules.py`. In each case the cautious reading was chosen: e.g. R4 drops only a change that *crosses* the SLA, and R6 with no latency estimate approves only if availability isn't affected. |
-| Cold starts measured by a log metric filter, not Logs Insights | The agent role stays denied `logs:StartQuery`, because it reads log contents. Each function's own Terraform adds the filter: example in `sandbox/latency.tf`, namespace `Optimizer/LambdaColdStarts`. |
-| Encrypted CI results (`src/optimizer/ops/seal.py`) | Public repo, so logs and artifacts are readable by anyone. Encryption is RSA-OAEP plus AES-256-GCM. The private key is at `~/.config/aws-optimizer/results-key.pem` and the public key is the repo variable `RESULTS_PUBLIC_KEY`. |
+| Cold starts measured by a log metric filter, not Logs Insights | The agent role stays denied `logs:StartQuery`, because it reads log contents. Each function's own Terraform adds the filter: example in `terraform/sandbox/latency.tf`, namespace `Optimizer/LambdaColdStarts`. |
+| Encrypted CI results (`app/src/optimizer/ops/seal.py`) | Public repo, so logs and artifacts are readable by anyone. Encryption is RSA-OAEP plus AES-256-GCM. The private key is at `~/.config/aws-optimizer/results-key.pem` and the public key is the repo variable `RESULTS_PUBLIC_KEY`. |
 | Local Grafana, not CloudWatch | Free and private. It's fed from the run logs, which hold CI runs too after `fetch-runs`. CloudWatch would need a writing identity and monthly fees. |
 | Ledger plus R0, not RAG | "Rejected resize_up on X" is an exact lookup by (resource, `change_kind`), and the answer must be deterministic. The ledger is compiled by code, so nobody types it. A bad ledger can only hide proposals. |
 | `change_kind` is a fixed enum on every proposal | So repeats match exactly |
 | Actions and images pinned to releases ≥2 weeks old | Supply-chain caution: never adopt a release published days ago |
+| `app/` for the Python project, `terraform/` for both stacks | A tidy root. The state keys stayed `infra/...` and `sandbox/...` (the workflows strip `terraform/`), so no state moved and the IAM rules on those keys still match. The `iac_stack` tag is the full path, `terraform/sandbox`. |
 | `tf-plan` excluded from S3 data-event alerting | It legitimately writes Terraform lock files on every plan |
 
 ## 4. Done
@@ -151,7 +152,7 @@ M0–M9 from the spec, plus three additions. PR numbers are on `RonnieBoi1996/aw
 | Item | Proof |
 | --- | --- |
 | M0 scaffold, LLM wrapper, caching | tests; cache hit 50–80% per agent |
-| M1 `infra/` | applied 2026-11-25; boundary test: denied writes alerted |
+| M1 `terraform/infra/` | applied 2026-11-25; boundary test: denied writes alerted |
 | M2 pipeline + scope guard | PR #2 |
 | M3 Cost agent | PR #4 |
 | M4 sandbox fixtures + live eval | PRs #5, #6, #10 |
@@ -162,10 +163,11 @@ M0–M9 from the spec, plus three additions. PR numbers are on `RonnieBoi1996/aw
 | M8 Latency agent + R6/R7 case | PR #17; live cold-start metric verified |
 | M9 scheduled run, sealed results, `report`, `audit-writes` | PR #18; first scheduled run passed |
 | Monitoring (Grafana/Postgres/Tempo, traces, P99 per service) | PR #19 |
-| Decision memory (ledger + R0) | PR #20, `infra/` applied, permissions verified live |
+| Decision memory (ledger + R0) | PR #20, `terraform/infra/` applied, permissions verified live |
 | S3 data-event detection | PR #22, applied; a denied agent PutObject produced an alert email |
 | `optimizer run --agents`, repo regrouped by pipeline stage, docstrings | PR #28 (includes #25, #26 and #27) |
-| `infra-live` removed; ledger bucket protected from `tf-apply` and workload roles | PR #28; `infra/` applied 2026-12-30, follow-up plan clean |
+| `infra-live` removed; ledger bucket protected from `tf-apply` and workload roles | PR #28; `terraform/infra/` applied 2026-12-30, follow-up plan clean |
+| New layout: `app/` and `terraform/` | branch `app-terraform-layout`; no behavior change, no `terraform/infra/` apply needed |
 
 The latest replay results are all passing:
 - `sandbox-baseline`: 8/8
@@ -174,9 +176,9 @@ The latest replay results are all passing:
 
 ## 5. In progress
 
-No code or `infra/` change is pending. `infra/` was last applied on 2026-12-30 and matches `main`. CI hasn't used the updated `tf-plan` and `tf-apply` roles yet; the next PR that touches Terraform is their first test.
+No code or `terraform/infra/` change is pending. `terraform/infra/` was last applied on 2026-12-30 and matches `main`. CI hasn't used the updated `tf-plan` and `tf-apply` roles yet; the next PR that touches Terraform is their first test.
 
-The sandbox fixtures are **not deployed**. A plan for `sandbox/` shows 19 resources to create, and any merge that touches `sandbox/` starts an apply job that waits for approval. Reject it unless you want the fixtures.
+The sandbox fixtures are **not deployed**. A plan for `terraform/sandbox/` shows 19 resources to create, and any merge that touches `terraform/sandbox/` starts an apply job that waits for approval. Reject it unless you want the fixtures.
 
 Two things are waiting on time or data:
 
@@ -194,9 +196,9 @@ Two things are waiting on time or data:
 5. **Realized savings are manual,** entered in `runs/realized.yaml` from the bill. "Applied savings" are estimates for merged and applied PRs.
 6. **Agent output is nondeterministic.** For example, the Cost agent once marked an EC2 resize as not affecting availability. The prompt now states that a resize always does. Use `optimizer eval --replay --repeat 3` to check stability after prompt changes.
 7. **The live sandbox has no EC2 fixtures.** They were removed to save money. The oversized and post-mortem EC2 cases are proven on replay only, and the live `cases.yaml` reports them as `not_seeded`.
-8. **Agent PRs can only target this repo's `sandbox/`.** A separate target repo for real workloads (`infra-live`) was planned but never set up, and was removed from this project on 2026-12-14 (the GitHub repo itself still exists, unused). To add one later, add it to `github.targets` in `config.yaml`, give it the same two Terraform workflows, and add its OIDC subjects to `tf_plan` and `tf_apply` in `infra/oidc.tf`.
-9. **Applying `infra/` locally needs the alert email,** or the SNS subscriptions are destroyed. This happened once.
-   - The email is in the git-ignored `infra/alert.auto.tfvars`.
+8. **Agent PRs can only target this repo's `terraform/sandbox/`.** A separate target repo for real workloads (`infra-live`) was planned but never set up, and was removed from this project on 2026-12-14 (the GitHub repo itself still exists, unused). To add one later, add it to `github.targets` in `config.yaml`, give it the same two Terraform workflows, and add its OIDC subjects to `tf_plan` and `tf_apply` in `terraform/infra/oidc.tf`.
+9. **Applying `terraform/infra/` locally needs the alert email,** or the SNS subscriptions are destroyed. This happened once.
+   - The email is in the git-ignored `terraform/infra/alert.auto.tfvars`.
    - Always check a plan for `aws_sns_topic_subscription` destroys before applying.
 10. **Access Analyzer unused-access is off** (billed per role), so IAM proposals rest on docs and runbooks, not measured usage.
 11. **Version choices are deliberately conservative.**
@@ -207,6 +209,8 @@ Two things are waiting on time or data:
 14. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
 
 ## 7. How to run and test
+
+**Run every `uv` command from `app/`.** `config.yaml`, `runs/` and `out/` are in it too.
 
 **Each shell needs the env vars first:**
 
@@ -269,12 +273,12 @@ uv run optimizer monitoring down
 
 **Terraform:**
 
-- `sandbox/` is applied by CI after you merge and approve the deploy.
+- `terraform/sandbox/` is applied by CI after you merge and approve the deploy.
 - To destroy it, use `scripts/sandbox_destroy.sh` (admin).
-- `infra/` is applied by hand. Read `infra/README.md` first:
+- `terraform/infra/` is applied by hand. Read `terraform/infra/README.md` first:
 
 ```bash
-cd infra && export AWS_PROFILE=AdministratorAccess-<ACCOUNT_ID>
+cd terraform/infra && export AWS_PROFILE=AdministratorAccess-<ACCOUNT_ID>
 terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terraform apply tfplan
 ```
 
@@ -286,30 +290,30 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 
 | Path | What |
 | --- | --- |
-| `config.yaml` | models, budgets, thresholds, ledger, GitHub targets, agents |
-| `context/<service>/` | `constraints.yaml` + `docs/` per service (untrusted data for the agents) |
-| `src/optimizer/cli/` | `optimizer` command: `run_cmds` (run, resume, pr), `eval_cmds`, `ops_cmds` |
-| `src/optimizer/core/` | config, data shapes (`schemas.py`), the model client (`llm.py`) |
-| `src/optimizer/agent_orchestration/` | the LangGraph graph; run / resume / checkpoint (`runs/checkpoints.sqlite`); context loading; outputs |
-| `src/optimizer/agents/` | `loop.py` (the shared tool loop) + `cost/`, `iam/`, `latency/`, each with `agent.py`, `tools.py`, `server.py` |
-| `src/optimizer/aws/` | read-only session with identity check, pricing, cache |
-| `src/optimizer/safety/` | secret scrubbing, protected resources (R1), validation |
-| `src/optimizer/arbitration/` | conflicts, rules R0–R8, human gate, decision ledger |
-| `src/optimizer/delivery/` | `synthesis/` (synthesizer, edits, checks, paths), `github/` (App auth, publisher), PR text |
-| `src/optimizer/evaluation/` | live eval (`evals/live/cases.yaml`), replay (`evals/replay/*.yaml`) |
-| `src/optimizer/observability/`, `ops/` | run logs, tracing, monitoring ingest, report; write audit, sealed results, smoke test |
-| `tests/<area>/` | mirrors `src/optimizer/<area>/` (`tests/pipeline/` covers `agent_orchestration/`); shared doubles in `tests/fakes.py`; CI script tests in `tests/ci/` |
-| `monitoring/` | docker compose, Grafana provisioning, dashboards as code (`grafana/generate.py`) |
-| `infra/`, `sandbox/` | Terraform: applied by hand / by CI |
+| `app/config.yaml` | models, budgets, thresholds, ledger, GitHub targets, agents |
+| `app/context/<service>/` | `constraints.yaml` + `docs/` per service (untrusted data for the agents) |
+| `app/src/optimizer/cli/` | `optimizer` command: `run_cmds` (run, resume, pr), `eval_cmds`, `ops_cmds` |
+| `app/src/optimizer/core/` | config, data shapes (`schemas.py`), the model client (`llm.py`) |
+| `app/src/optimizer/agent_orchestration/` | the LangGraph graph; run / resume / checkpoint (`runs/checkpoints.sqlite`); context loading; outputs |
+| `app/src/optimizer/agents/` | `loop.py` (the shared tool loop) + `cost/`, `iam/`, `latency/`, each with `agent.py`, `tools.py`, `server.py` |
+| `app/src/optimizer/aws/` | read-only session with identity check, pricing, cache |
+| `app/src/optimizer/safety/` | secret scrubbing, protected resources (R1), validation |
+| `app/src/optimizer/arbitration/` | conflicts, rules R0–R8, human gate, decision ledger |
+| `app/src/optimizer/delivery/` | `synthesis/` (synthesizer, edits, checks, paths), `github/` (App auth, publisher), PR text |
+| `app/src/optimizer/evaluation/` | live eval (`app/evals/live/cases.yaml`), replay (`app/evals/replay/*.yaml`) |
+| `app/src/optimizer/observability/`, `ops/` | run logs, tracing, monitoring ingest, report; write audit, sealed results, smoke test |
+| `app/tests/<area>/` | mirrors `app/src/optimizer/<area>/` (`app/tests/pipeline/` covers `agent_orchestration/`); shared doubles in `app/tests/fakes.py`; CI script tests in `app/tests/ci/` |
+| `app/monitoring/` | docker compose, Grafana provisioning, dashboards as code (`grafana/generate.py`) |
+| `terraform/infra/`, `terraform/sandbox/` | Terraform: applied by hand / by CI |
 | `ci/`, `.github/workflows/` | CI scripts (stay at `ci/*.py`: the PR workflow runs them from a trusted checkout of main) and workflows |
-| `runs/<run_id>.jsonl`, `out/<run_id>/` | run logs (source of truth) and outputs; both git-ignored |
+| `app/runs/<run_id>.jsonl`, `app/out/<run_id>/` | run logs (source of truth) and outputs; both git-ignored |
 | `~/.config/aws-optimizer/` | env file, GitHub App key, results key, monitoring passwords (all 600, never committed) |
 
 ## 9. Exact next step
 
 Give R0 its first real decisions and confirm it on a real account run:
 
-1. `source ~/.config/aws-optimizer/anthropic.env`, then `AWS_PROFILE=agent-dev uv run optimizer run`. Answer each escalation in the terminal; reject at least one.
+1. In `app/`: `source ~/.config/aws-optimizer/anthropic.env`, then `AWS_PROFILE=agent-dev uv run optimizer run`. Answer each escalation in the terminal; reject at least one.
    - If nothing gets escalated, there's no answer to record. In that case reject a proposal in `uv run optimizer eval --replay --gate`, or wait for a real escalation in a later run.
    - Replay answers never reach the ledger.
 2. Check that the ledger picked the answer up: `uv run optimizer ledger show` should list it. The sync runs on its own at the end of the run.

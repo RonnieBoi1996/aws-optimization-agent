@@ -3,8 +3,8 @@
 # explicitly so the intent survives if the catch-all line ever changes.
 *            @RonnieBoi1996
 
-# The agent's own identity, the roles, and the detection alerts.
-/infra/      @RonnieBoi1996
+# The agent's own identity, the roles, the detection alerts, and the sandbox stack.
+/terraform/  @RonnieBoi1996
 # The pipeline that decides what may be merged and applied.
 /.github/    @RonnieBoi1996
 /ci/         @RonnieBoi1996

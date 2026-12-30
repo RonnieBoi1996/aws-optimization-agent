@@ -4,8 +4,8 @@
 Stdlib only, so it runs on a bare GitHub runner. Stacks are given either as a list
 or as a root folder to search:
 
-  --stack-dirs infra sandbox      (what this repo's workflows use)
-  --stack-root stacks             (every stacks/<name>/ is a stack)
+  --stack-dirs terraform/infra terraform/sandbox   (what this repo's workflows use)
+  --stack-root stacks                              (every stacks/<name>/ is a stack)
 
 Writes `stacks` (JSON list of {"dir", "slug"}) and `any` (true/false) to
 $GITHUB_OUTPUT when --github-output is given, otherwise prints the JSON.
@@ -37,7 +37,7 @@ def slug(stack_dir: str) -> str:
     """Artifact and concurrency names can't contain '/'.
 
     Args:
-        stack_dir: Stack directory, e.g. sandbox.
+        stack_dir: Stack directory, e.g. terraform/sandbox.
 
     Returns:
         The directory with '/' replaced by '-'.

@@ -1,5 +1,5 @@
-# tflint config shared by every Terraform stack in this repo (infra/, sandbox/).
-# Run from a stack directory: tflint --init && tflint --config ../.tflint.hcl
+# tflint config shared by every Terraform stack in this repo (terraform/infra/, terraform/sandbox/).
+# Run from a stack directory: tflint --init && tflint --config ../../.tflint.hcl
 
 config {
   call_module_type = "local" # also lint ./modules/*

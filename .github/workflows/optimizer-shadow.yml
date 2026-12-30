@@ -1,7 +1,7 @@
 # Scheduled shadow run of the optimizer (M9).
 #
 # - Runs the graph as optimizer-agent-read over OIDC. The role trusts only this
-#   repo's `optimizer-shadow` environment (infra/oidc.tf), which only main may use.
+#   repo's `optimizer-shadow` environment (terraform/infra/oidc.tf), which only main may use.
 # - Shadow mode: --no-synth --no-gate. Nothing is written anywhere: no Terraform
 #   change, no PR, no AWS write. Escalations stay "pending" for you to look at.
 # - This repo is PUBLIC: anyone can read this log and any signed-in GitHub user can
@@ -29,6 +29,9 @@ jobs:
   shadow:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app # the Python project
     environment: optimizer-shadow # the OIDC subject the agent role trusts
     permissions:
       contents: read

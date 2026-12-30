@@ -17,7 +17,7 @@ Manifest format (one file per proposal, .optimizer/manifests/<proposal_id>.json)
     "version": 1,
     "proposal_id": "cost-20261125-001",
     "changes": [
-      {"stack": "sandbox", "address": "aws_instance.idle", "actions": ["update"]}
+      {"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}
     ]
   }
 

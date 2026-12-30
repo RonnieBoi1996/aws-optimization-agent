@@ -8,8 +8,8 @@
 # - One concurrency group per stack, never cancelled mid-apply.
 # - Posts the result back to the merged PR.
 #
-# This repo applies sandbox/ only. infra/ is applied by hand (see infra/README.md):
-# tf-apply is denied writes to the optimizer's own IAM, so it can't apply infra/.
+# This repo applies terraform/sandbox/ only. terraform/infra/ is applied by hand (see its
+# README.md): tf-apply is denied writes to the optimizer's own IAM, so it can't apply it.
 
 name: terraform-apply
 
@@ -23,8 +23,7 @@ env:
   TF_VERSION: "1.16.6"
   AWS_REGION: eu-west-1
   # --- repo-specific settings ---
-  APPLY_STACK_ARGS: "--stack-dirs sandbox"
-  STATE_KEY_PREFIX: ""
+  APPLY_STACK_ARGS: "--stack-dirs terraform/sandbox"
 
 jobs:
   detect:
@@ -84,10 +83,11 @@ jobs:
         env:
           STACK_DIR: ${{ matrix.stack.dir }}
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        # State keys have no terraform/ prefix (infra/..., sandbox/...): the stacks moved, the state didn't.
         run: |
           terraform -chdir="$STACK_DIR" init -input=false \
             -backend-config="bucket=$TF_STATE_BUCKET" \
-            -backend-config="key=${STATE_KEY_PREFIX}${STACK_DIR}/terraform.tfstate" \
+            -backend-config="key=${STACK_DIR#terraform/}/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" \
             -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true"
