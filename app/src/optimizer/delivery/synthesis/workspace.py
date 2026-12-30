@@ -70,6 +70,33 @@ def stack_files(root: Path, stack: str) -> dict[str, str]:
     return out
 
 
+def guard_files(root: Path, stack: str) -> dict[str, str]:
+    """{repo-relative path: full text} of every file Terraform may read as code, for the edit guard.
+
+    Unlike stack_files, nothing is cut short or skipped: the guard has to see all of it.
+
+    Args:
+        root: Repo checkout root.
+        stack: Stack directory.
+
+    Returns:
+        Path -> file text.
+
+    Raises:
+        ValueError: If one of them is a symlink or isn't UTF-8 text.
+    """
+    out = {}
+    for p in sorted((root / stack).rglob("*")):
+        if ".terraform" in p.parts or not p.name.endswith((".tf", ".tf.json")):
+            continue
+        rel = p.relative_to(root).as_posix()
+        if p.is_symlink():
+            raise ValueError(f"{rel} is a symlink")
+        # Bytes, not read_text(): that would turn \r\n into \n and hide a change.
+        out[rel] = p.read_bytes().decode("utf-8")
+    return out
+
+
 def joined(files: dict[str, str]) -> str:
     """Concatenate files' text in path order.
 

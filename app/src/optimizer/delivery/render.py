@@ -4,24 +4,27 @@ validated fields; the only model-written text is the title and the short
 
 from __future__ import annotations
 
+from optimizer.delivery.synthesis.edit_guard import split_address
 from optimizer.safety.scrub import scrub
 
-MANIFEST_DIR = ".optimizer/manifests"  # must match ci/scope_guard.py
+MANIFEST_DIR = ".optimizer/manifests"  # must match ci/scope_guard.py and ci/edit_guard_pr.py
 
 
-def manifest(proposal_id: str, stack: str, plan_changes: list[dict]) -> dict:
-    """Build the change manifest the CI scope guard checks the plan against.
+def manifest(proposal_id: str, stack: str, change_kind: str, plan_changes: list[dict]) -> dict:
+    """Build the change manifest that CI checks the edit (edit guard) and the plan (scope guard) against.
 
     Args:
         proposal_id: Proposal ID.
         stack: Terraform stack directory.
+        change_kind: The proposal's change_kind.
         plan_changes: Declared changes: address and actions.
 
     Returns:
         The manifest dict.
     """
-    return {"version": 1, "proposal_id": proposal_id,
-            "changes": [{"stack": stack, "address": c["address"], "actions": sorted(c["actions"])}
+    return {"version": 2, "proposal_id": proposal_id, "change_kind": change_kind,
+            "changes": [{"stack": stack, "address": c["address"], "actions": sorted(c["actions"]),
+                         "for_each_key": split_address(c["address"])[2]}
                         for c in plan_changes]}
 
 

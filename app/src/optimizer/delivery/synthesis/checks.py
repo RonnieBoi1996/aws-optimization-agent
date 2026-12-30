@@ -1,5 +1,8 @@
 """Code checks on a synthesized change. Deterministic; the model can't argue with them.
 
+The edit guard (edit_guard.py) comes first: only edits from its catalogue pass. These
+checks then look at the declared plan and at Terraform's own opinion:
+
 1. Plan changes: well-formed, every address names a block that exists in the
    stack's code (before or after the edit), and there is exactly one: a
    proposal is about one resource, so its PR changes one resource. That also
@@ -12,7 +15,8 @@
 3. Snapshot before delete: if the proposal needs a snapshot, an EBS volume may
    only be deleted when its code ALREADY has `final_snapshot = true` (applied in
    an earlier PR). Setting it in the same PR doesn't work: Terraform destroys
-   using the setting stored in state, which would still be false.
+   using the setting stored in state, which would still be false. Terraform can't
+   snapshot an instance, so deleting one that needs a snapshot is a manual change.
 4. terraform fmt (rewrites formatting) and terraform validate.
 
 The CI pipeline then plans the change and its scope guard compares the real
@@ -209,7 +213,7 @@ def final_snapshot_set(block: str, key: str | None) -> bool:
 
 
 def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code_before: str) -> list[str]:
-    """Require final_snapshot on EBS volumes being deleted or replaced, when configured.
+    """Require final_snapshot on EBS volumes being deleted or replaced; refuse instances. Only when a snapshot is needed.
 
     Args:
         changes: Declared plan changes.
@@ -224,7 +228,12 @@ def check_snapshot_rule(changes: list[PlanChange], requires_snapshot: bool, code
     problems = []
     for c in changes:
         m = ADDRESS_RE.match(c.address)
-        if not m or m.group(3) != "aws_ebs_volume" or not ({"delete", "replace"} & set(c.actions)):
+        if not m or not ({"delete", "replace"} & set(c.actions)):
+            continue
+        if m.group(3) == "aws_instance":
+            problems.append(f"`{c.address}`: the proposal requires a snapshot first, and Terraform can't snapshot "
+                            "an instance before deleting it. This needs a manual change: give up")
+        if m.group(3) != "aws_ebs_volume":
             continue
         block = block_text(code_before, "aws_ebs_volume", m.group(4)) or ""
         key = m.group(5)[2:-2] if m.group(5) and m.group(5).startswith('["') else None

@@ -1,7 +1,7 @@
 """IaC synthesizer (M5): paths, edits, checks, synthesizer loop, publisher, GitHub App auth.
 
-Terraform runs for real (fmt + validate) on stacks that use only the built-in
-`terraform_data` resource, so no provider download or network is needed.
+`terraform fmt` runs for real. `terraform validate` runs for real only on a stack with the built-in
+`terraform_data` resource; the AWS stack would need a provider download, so there it's faked.
 """
 
 import asyncio
@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -37,13 +38,15 @@ locals {
   }
 }
 
-resource "terraform_data" "vol" {
+resource "aws_ebs_volume" "fixture" {
   for_each = local.volumes
-  input    = each.value.name
+  size     = 1
+  tags     = { Name = each.value.name }
 }
 
-resource "terraform_data" "web" {
-  input = "t3.nano"
+resource "aws_instance" "web" {
+  ami           = "ami-1"
+  instance_type = "t3.nano"
 }
 '''
 
@@ -100,7 +103,7 @@ def managed(**over):
 
 
 REMOVE_DATA = [{"path": "terraform/sandbox/main.tf", "old": '    data    = { name = "sandbox-data-1" }\n', "new": ""}]
-DELETE_DATA = [{"address": 'terraform_data.vol["data"]', "actions": ["delete"]}]
+DELETE_DATA = [{"address": 'aws_ebs_volume.fixture["data"]', "actions": ["delete"]}]
 
 
 # ---- paths (rule 4 in code) ----------------------------------------------------
@@ -147,15 +150,15 @@ def test_check_file(repo):
 
 def test_edits_apply_create_and_diff(repo):
     changed = apply_edits(repo, "terraform/sandbox", [
-        Edit("terraform/sandbox/main.tf", 'input = "t3.nano"', 'input = "t3.micro"'),
+        Edit("terraform/sandbox/main.tf", 'instance_type = "t3.nano"', 'instance_type = "t3.micro"'),
         Edit("terraform/sandbox/new.tf", "", 'resource "terraform_data" "extra" {}\n')])
     diff = unified_diff(changed)
-    assert '-  input = "t3.nano"' in diff and '+  input = "t3.micro"' in diff and "/dev/null" in diff
+    assert '-  instance_type = "t3.nano"' in diff and '+  instance_type = "t3.micro"' in diff and "/dev/null" in diff
 
 
 @pytest.mark.parametrize("edit,match", [
     (Edit("terraform/sandbox/main.tf", "not in the file", "x"), "found 0"),
-    (Edit("terraform/sandbox/main.tf", "input", "x"), "found 2"),          # ambiguous
+    (Edit("terraform/sandbox/main.tf", '"sandbox-', "x"), "found 2"),          # ambiguous
     (Edit("terraform/sandbox/main.tf", "", "x"), "already exists"),
     (Edit("terraform/sandbox/gone.tf", "a", "b"), "doesn't exist"),
 ])
@@ -168,13 +171,13 @@ def test_bad_edits_fail_loudly(repo, edit, match):
 
 def test_addresses_must_exist_in_code():
     one = lambda a: checks.parse_plan_changes([{"address": a, "actions": ["update"]}])
-    assert checks.check_addresses(one('terraform_data.vol["data"]'), STACK_TF, STACK_TF) == []
-    assert checks.check_addresses(one("terraform_data.web"), STACK_TF, STACK_TF) == []
+    assert checks.check_addresses(one('aws_ebs_volume.fixture["data"]'), STACK_TF, STACK_TF) == []
+    assert checks.check_addresses(one("aws_instance.web"), STACK_TF, STACK_TF) == []
     for addr, expected in (("aws_instance.ghost", "no resource"), ("data.aws_ami.x", "data sources"),
                            ("module.vpc.aws_vpc.this", "no module"), ("not an address", "isn't a Terraform")):
         assert expected in checks.check_addresses(one(addr), STACK_TF, STACK_TF)[0]
-    two = checks.parse_plan_changes([{"address": 'terraform_data.vol["data"]', "actions": ["update"]},
-                                     {"address": 'terraform_data.vol["archive"]', "actions": ["update"]}])
+    two = checks.parse_plan_changes([{"address": 'aws_ebs_volume.fixture["data"]', "actions": ["update"]},
+                                     {"address": 'aws_ebs_volume.fixture["archive"]', "actions": ["update"]}])
     assert "ONLY the proposal's resource" in checks.check_addresses(two, STACK_TF, STACK_TF)[0]
     with pytest.raises(ValueError, match="actions"):
         checks.parse_plan_changes([{"address": "a.b", "actions": ["destroy-everything"]}])
@@ -255,28 +258,143 @@ def test_snapshot_rule_rejects_other_expressions():
     assert checks.check_snapshot_rule(c, True, tf)  # can't be evaluated by code -> not trusted
 
 
+@pytest.fixture
+def no_validate(monkeypatch):
+    """Run only `terraform fmt`, and count the calls.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch.
+
+    Returns:
+        A list that gets one item per call.
+    """
+    calls = []
+
+    def fmt_only(stack_dir, plugin_cache, timeout=300):
+        """Stand in for terraform_fmt_validate.
+
+        Args:
+            stack_dir: Terraform stack directory.
+            plugin_cache: Ignored.
+            timeout: Ignored.
+
+        Returns:
+            A tuple of (ok, log).
+        """
+        calls.append(stack_dir)
+        subprocess.run(["terraform", f"-chdir={stack_dir}", "fmt"], check=True, capture_output=True)
+        return True, "validate: ok"
+
+    monkeypatch.setattr(checks, "terraform_fmt_validate", fmt_only)
+    return calls
+
+
 @needs_tf
-def test_check_change_runs_fmt_and_validate(repo, tmp_path):
-    cache = tmp_path / "plugins"
-    ok = check_change(repo, "terraform/sandbox", [{"path": "terraform/sandbox/main.tf", "old": 'input = "t3.nano"',
-                                         "new": 'input    =    "t3.micro"'}],
-                      [{"address": "terraform_data.web", "actions": ["update"]}], False, cache)
-    assert 'input = "t3.micro"' in ok.files["terraform/sandbox/main.tf"]  # fmt cleaned the spacing
+def test_terraform_fmt_and_validate_run_for_real(tmp_path):
+    (tmp_path / "main.tf").write_text('resource "terraform_data" "web" {\n  input    =    "x"\n}\n')
+    ok, _ = checks.terraform_fmt_validate(tmp_path, tmp_path / "plugins")
+    assert ok and 'input = "x"' in (tmp_path / "main.tf").read_text()
+    (tmp_path / "main.tf").write_text('resource "terraform_data" "web" {\n  input = local.nope\n}\n')
+    ok, log = checks.terraform_fmt_validate(tmp_path, tmp_path / "plugins")
+    assert not ok and "validate" in log
+
+
+def change(repo, new, *, old='instance_type = "t3.nano"', address="aws_instance.web", action="update",
+           kind="resize_down", allowed=None, snapshot=False):
+    """Run check_change with one edit to the fake repo's main.tf.
+
+    Args:
+        repo: The fake clone.
+        new: Replacement text.
+        old: Text to replace.
+        address: Declared address.
+        action: Declared action.
+        kind: change_kind.
+        allowed: Allowed edits (defaults to the ones in config.yaml).
+        snapshot: The proposal's requires_snapshot.
+
+    Returns:
+        The checked change.
+    """
+    return check_change(repo, "terraform/sandbox", [{"path": "terraform/sandbox/main.tf", "old": old, "new": new}],
+                        [{"address": address, "actions": [action]}], snapshot, repo.parent / "plugins",
+                        change_kind=kind, allowed=allowed or load_config().terraform_edits)
+
+
+@needs_tf
+def test_check_change_formats_an_allowed_edit(repo, no_validate):
+    ok = change(repo, 'instance_type    =    "t3.micro"')
+    assert 'instance_type = "t3.micro"' in ok.files["terraform/sandbox/main.tf"]  # fmt cleaned the spacing
     assert (repo / "terraform/sandbox" / "main.tf").read_text() == STACK_TF  # the clone itself is untouched
-    with pytest.raises(ValueError, match="validate"):
-        check_change(repo, "terraform/sandbox", [{"path": "terraform/sandbox/main.tf", "old": 'input = "t3.nano"',
-                                        "new": "input = local.nope"}],
-                     [{"address": "terraform_data.web", "actions": ["update"]}], False, cache)
+    assert len(no_validate) == 1
+
+
+NOT_ALLOWED = {
+    "function": 'instance_type = file("size.txt")',
+    "data source": 'instance_type = "t3.micro"\n}\n\ndata "external" "x" {\n  program = ["true"]',
+    "provisioner": 'instance_type = "t3.micro"\n  provisioner "local-exec" {\n    command = "true"\n  }',
+    "output": 'instance_type = "t3.micro"\n}\n\noutput "o" {\n  value = "x"',
+}
+
+
+@pytest.mark.parametrize("new", NOT_ALLOWED.values(), ids=NOT_ALLOWED)
+def test_terraform_never_runs_on_a_refused_edit(repo, no_validate, new):
+    with pytest.raises(ValueError, match="not an allowed edit"):
+        change(repo, new)
+    assert no_validate == []
+
+
+def test_check_change_follows_the_config(repo, no_validate):
+    small = 'instance_type = "t3.micro"'
+    with pytest.raises(ValueError, match="needs a person"):
+        change(repo, small, allowed={"delete": ["aws_instance"]})
+    with pytest.raises(ValueError, match="this edit is: update"):  # the declared action must match the edit
+        change(repo, small, action="replace")
+    with pytest.raises(ValueError, match="needs a person"):
+        change(repo, small, kind="stop")
+    assert no_validate == []
+
+
+def test_a_needed_snapshot_is_never_skipped(repo, no_validate):
+    web = STACK_TF[STACK_TF.index('resource "aws_instance"'):]
+    with pytest.raises(ValueError, match="can't snapshot an instance"):
+        change(repo, "", old=web, address="aws_instance.web", action="delete", kind="delete", snapshot=True)
+    off = load_config().terraform_edits | {"snapshot_before_delete": False}
+    size, data = "  size     = 1\n", 'aws_ebs_volume.fixture["data"]'
+    with pytest.raises(ValueError, match="needs a person"):
+        change(repo, size + '  final_snapshot = each.key == "data"\n', old=size, address=data, kind="delete",
+               allowed=off, snapshot=True)
+    with pytest.raises(ValueError, match="requires a snapshot"):
+        change(repo, "", old=REMOVE_DATA[0]["old"], address=data, action="delete", kind="delete", allowed=off, snapshot=True)
+    assert no_validate == []
+
+
+def test_guard_sees_whole_files_and_no_symlinks(repo, no_validate):
+    main = repo / "terraform/sandbox/main.tf"
+    main.write_text(STACK_TF + "# filler\n" * 10_000 + 'resource "aws_ebs_volume" "far" {\n  size = 1\n}\n')
+    with pytest.raises(ValueError, match="outside"):  # past the length the prompt shows
+        check_change(repo, "terraform/sandbox",
+                     [{"path": "terraform/sandbox/main.tf", "old": '"t3.nano"', "new": '"t3.micro"'},
+                      {"path": "terraform/sandbox/main.tf", "old": '"far" {\n  size = 1', "new": '"far" {\n  size = 2'}],
+                     [{"address": "aws_instance.web", "actions": ["update"]}], False, repo.parent / "plugins",
+                     change_kind="resize_down", allowed=load_config().terraform_edits)
+    (repo / "terraform/sandbox/link.tf").symlink_to(repo / "terraform/infra/iam.tf")
+    with pytest.raises(ValueError, match="symlink"):
+        change(repo, 'instance_type = "t3.micro"')
+    assert no_validate == []
 
 
 # ---- manifest / PR text ------------------------------------------------------------
 
 def test_manifest_and_branch_match_the_ci_scope_guard(tmp_path):
     import scope_guard  # ci/scope_guard.py: the manifest must be what CI expects
-    m = render.manifest("cost-r1-001", "terraform/sandbox", DELETE_DATA)
+    m = render.manifest("cost-r1-001", "terraform/sandbox", "delete", DELETE_DATA)
     path = tmp_path / "m.json"
     path.write_text(json.dumps(m))
-    assert scope_guard.load_manifest(path)["changes"][0]["address"] == 'terraform_data.vol["data"]'
+    loaded = scope_guard.load_manifest(path)
+    assert loaded["version"] == 2 and loaded["change_kind"] == "delete"
+    assert loaded["changes"] == [{"stack": "terraform/sandbox", "address": 'aws_ebs_volume.fixture["data"]',
+                                  "actions": ["delete"], "for_each_key": "data"}]
     assert render.branch_name("cost-r1-001").startswith(scope_guard.AGENT_BRANCH_PREFIX)
     assert render.manifest_path("x").startswith(scope_guard.MANIFEST_DIR)
 
@@ -325,9 +443,9 @@ def submit(**inp):
 
 
 @needs_tf
-def test_synthesizer_retries_after_failed_checks_then_succeeds(config, repo, tmp_path):
+def test_synthesizer_retries_after_failed_checks_then_succeeds(config, repo, tmp_path, no_validate):
     bad = dict(title="Remove data volume", explanation="x", edits=REMOVE_DATA,
-               plan_changes=[{"address": "terraform_data.ghost", "actions": ["delete"]}])
+               plan_changes=[{"address": "aws_ebs_volume.ghost", "actions": ["delete"]}])
     good = dict(bad, plan_changes=DELETE_DATA, explanation="Removes the data entry from local.volumes.")
     s, fake = synth_for(config, repo, [submit(**bad), submit(**good)], tmp_path)
     r = asyncio.run(s.synthesize(managed(requires_snapshot=False), {"Name": "sandbox-data-1"}))
@@ -355,9 +473,35 @@ def test_synthesizer_give_up_is_recorded(config, repo, tmp_path):
     assert r.status == "gave_up" and "not defined" in r.reason
 
 
+def test_refused_edits_become_a_manual_change_when_retries_run_out(config, repo, tmp_path, no_validate):
+    config.synthesizer.max_turns = 2
+    bad = dict(title="t", explanation="e", plan_changes=DELETE_DATA,
+               edits=REMOVE_DATA + [{"path": "terraform/sandbox/main.tf", "old": "sandbox-archive-vol", "new": "x"}])
+    s, fake = synth_for(config, repo, [submit(**bad), submit(**bad)], tmp_path)
+    r = asyncio.run(s.synthesize(managed(requires_snapshot=False), {}))
+    assert r.status == "manual" and "other entries" in r.reason and not r.files and no_validate == []
+    assert "not an allowed edit" in json.dumps(fake.requests[1]["messages"][-1]["content"], default=str)  # it saw why
+
+
+@pytest.mark.parametrize("kind", ["stop", "other", "resize_down"])
+def test_kinds_without_an_allowed_edit_skip_the_model(config, repo, tmp_path, kind):
+    config.terraform_edits["resize"] = {}
+    s, fake = synth_for(config, repo, [], tmp_path)
+    r = asyncio.run(s.synthesize(managed(change_kind=kind), {}))
+    assert r.status == "manual" and fake.requests == []
+
+
+def test_prompt_lists_only_the_allowed_edits(config):
+    text = build_prefix([], "ctx", config.terraform_edits).system
+    assert "`instance_type` of the aws_instance" in text and "instance_class" not in text and "final_snapshot = each.key" in text
+    off = build_prefix([], "ctx", {**config.terraform_edits, "s3_lifecycle_transitions": False, "resize": {}}).system
+    assert "lifecycle_configuration" not in off and "memory_size" not in off
+
+
 def test_synth_prefix_is_byte_identical_between_runs(config):
     files = {"terraform/sandbox/main.tf": STACK_TF}
-    reqs = [build_request(config.models.smart, build_prefix([], build_context("r", "terraform/sandbox", files)), "task")
+    reqs = [build_request(config.models.smart, build_prefix([], build_context("r", "terraform/sandbox", files),
+                                                                     config.terraform_edits), "task")
             for _ in range(2)]
     strip = lambda r: json.dumps({k: r[k] for k in ("tools", "system")} | {"ctx": r["messages"][0]["content"][0]},
                                  sort_keys=True)
@@ -461,7 +605,7 @@ def fake_github() -> tuple[MCPServer, list]:
 
 
 @needs_tf
-def test_publish_rechecks_and_opens_exactly_one_pr(config, repo, tmp_path):
+def test_publish_rechecks_and_opens_exactly_one_pr(config, repo, tmp_path, no_validate):
     s, _ = synth_for(config, repo, [submit(title="Remove sandbox-data-1", explanation="Drops the entry.",
                                            edits=REMOVE_DATA, plan_changes=DELETE_DATA)], tmp_path)
     p = managed(requires_snapshot=False)

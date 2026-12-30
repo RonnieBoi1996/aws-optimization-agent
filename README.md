@@ -380,9 +380,9 @@ would implement it. **Nothing is pushed.**
 ```text
 out/<run_id>/changes/<proposal_id>/
   change.diff          the edit, after terraform fmt
-  manifest.json        what the plan may touch (the CI scope guard enforces it)
+  manifest.json        the kind of change and what the plan may touch (CI enforces both)
   pr_title.txt, pr_description.md
-  result.json          status (ok / gave_up / refused / failed), checks log
+  result.json          status (ok / gave_up / manual / refused / failed), checks log
 ```
 
 How a change is made (`app/src/optimizer/delivery/`):
@@ -394,7 +394,11 @@ How a change is made (`app/src/optimizer/delivery/`):
 2. **What:** Sonnet reads the stack's `.tf` files, looks up provider docs through the
    Terraform MCP server when unsure, and submits exact search-and-replace edits plus the
    one plan address it expects to change.
-3. **Checks (code, `checks.py`):** edits stay inside the stack, `.tf` only; exactly one plan
+3. **Allowed edits (code, `edit_guard.py`):** only the kinds of edit listed in `config.yaml`
+   `terraform_edits` pass: resize, delete, snapshot before delete, narrow an IAM policy, S3
+   storage class. Terraform doesn't run on anything else. A change that doesn't fit is marked
+   "needs a manual change" in `summary.md`. CI checks this again on the PR.
+4. **More checks (code, `checks.py`):** edits stay inside the stack, `.tf` only; exactly one plan
    address, and it exists in the code; no IAM; a volume that needs a snapshot can only be
    deleted once `final_snapshot = true` is already applied (otherwise the change is "step 1:
    set it"); `terraform fmt` + `validate`. Failures go back to the model to fix.
@@ -443,7 +447,7 @@ app/                      the Python project: run every `uv` command from here
 terraform/
   infra/                  bootstrap stack, applied by hand with admin (see terraform/infra/README.md)
   sandbox/                test fixtures for the agents; applied by CI (tagged environment=sandbox)
-ci/                       stdlib-only pipeline scripts: stack detection, plan summary, scope guard,
+ci/                       pipeline scripts: stack detection, edit guard, plan summary, scope guard,
                           PR comment, masking (kept at ci/*.py: PRs run them from a trusted checkout of main)
 .github/workflows/        terraform-pr.yml (checks + plan + comment), terraform-apply.yml, optimizer-shadow.yml
 docs/                     HANDOFF.md, FILES.md, setup/ (GitHub App, repository settings)

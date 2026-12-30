@@ -46,3 +46,38 @@ def test_unknown_key_is_rejected(tmp_path):
     p.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValidationError):
         load_config(p)
+
+
+def config_with(tmp_path, edit):
+    """Write a changed copy of the repo's config.yaml.
+
+    Args:
+        tmp_path: Per-test temp directory.
+        edit: Function that changes the parsed YAML in place.
+
+    Returns:
+        The file's path.
+    """
+    raw = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text())
+    edit(raw)
+    p = tmp_path / "config.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    return p
+
+
+def test_terraform_edits_defaults():
+    assert load_config().terraform_edits == {
+        "resize": {"aws_instance": "instance_type", "aws_lambda_function": "memory_size"},
+        "delete": ["aws_ebs_volume", "aws_instance"], "snapshot_before_delete": True,
+        "narrow_iam": ["aws_iam_role_policy", "aws_iam_policy"], "s3_lifecycle_transitions": True}
+
+
+@pytest.mark.parametrize("edit,match", [
+    (lambda r: r.pop("terraform_edits"), "terraform_edits is missing"),
+    (lambda r: r.update(terraform_edits=None), "terraform_edits is missing"),
+    (lambda r: r["terraform_edits"].update(rename=True), "unknown edit rename"),
+    (lambda r: r["terraform_edits"]["resize"].update(aws_instance="user_data"), "unknown attribute 'user_data'"),
+])
+def test_missing_or_unknown_terraform_edits_stop_startup(tmp_path, edit, match):
+    with pytest.raises(ValueError, match=match):
+        load_config(config_with(tmp_path, edit))

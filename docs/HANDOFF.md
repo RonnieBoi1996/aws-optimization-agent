@@ -1,6 +1,6 @@
 # Handoff: AWS optimization agent
 
-State as of **2026-12-30**, `main` at `f995790` (PR #28) plus the new directory layout (section 4). 233 tests pass.
+State as of **2026-12-30**, `main` at `99f53bf` (PR #31) plus the allowed Terraform edits (section 4). 465 tests pass.
 Read this first, then [README.md](../README.md).
 
 ## 1. What this is
@@ -32,7 +32,10 @@ Agents never change AWS. Everything they do is read-only.
 9. **Don't invent AWS APIs, Terraform arguments or Action inputs.** Every pin and argument here was checked against docs or schemas.
 10. **Don't touch the AWS SSO configuration.** The 12-hour session is intentional.
 11. **No AWS Organizations or SCPs.**
-12. **This repo is public.**
+12. **The AI may only make the Terraform edits listed in `terraform_edits`** (`app/config.yaml`; see *Allowed Terraform edits* in section 2).
+    - Code refuses everything else before Terraform runs, locally and again in CI.
+    - CI takes the list and the guard from `main`, never from the PR.
+13. **This repo is public.**
     - The account ID comes only from `OPTIMIZER_AWS_ACCOUNT_ID`, and is masked in anything sent to GitHub.
     - CI logs contain counts only, and CI artifacts are encrypted.
 
@@ -76,13 +79,31 @@ All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Ea
 
 **Synthesizer** (`app/src/optimizer/delivery/`): Sonnet with the Terraform docs MCP server.
 - It turns one approved proposal into exact search-and-replace edits.
-- Code then checks them (`delivery/synthesis/checks.py`):
+- The edit guard (`delivery/synthesis/edit_guard.py`) then accepts only an allowed edit; see below.
+- More code checks follow (`delivery/synthesis/checks.py`):
   - only `.tf` files, and only inside the stack;
   - exactly **one** plan address, which must already exist;
   - no IAM, except the IAM agent editing a policy;
   - the two-step snapshot-before-delete;
   - `terraform fmt` and `validate`.
 - `optimizer pr` (`delivery/github/publisher.py`) opens the PR through the official GitHub MCP server, acting as the GitHub App.
+
+### Allowed Terraform edits (`app/src/optimizer/delivery/synthesis/edit_guard.py`)
+
+| Change (`change_kind`) | The only edit accepted |
+| --- | --- |
+| `resize_down`, `resize_up` | The resource's own `instance_type` or `memory_size`, set to a plain value. Not on a `for_each` block, whose instances share it |
+| `delete` (volume or instance) | Remove its block, or its entry in the `for_each` map. The map may be a `local` that nothing else uses |
+| `delete`, step 1 (volume) | `final_snapshot = true`; with `for_each`, `final_snapshot = each.key == "<its key>"` |
+| `narrow_permissions` | New statements in `policy = jsonencode({...})`, as plain values that code can show grant nothing new |
+| `storage_class` | One new `aws_s3_bucket_lifecycle_configuration` for the bucket: transitions, plus the cleanup of unfinished uploads (7 days or more) that checkov requires. Never expiration |
+| `stop`, `other` | None: always a manual change |
+
+- **`terraform_edits` in `config.yaml` switches these on.** It picks from the catalogue in `edit_guard.py`. An unknown name or a missing section stops startup, and an edit that is left out is off.
+- **The guard reads the code's structure.** Outside the edited resource every byte must stay the same. What it can't parse, or can't show to be allowed, it refuses.
+- **A refusal goes back to the synthesizer, which can retry.** If nothing fits, `summary.md` says "needs a manual change" and the run continues.
+- **To support a new kind of edit,** add it to the catalogue with tests, then allow it in `config.yaml`.
+- **CI checks agent PRs again** in the `edit-guard` job, using the change kind and `for_each` key in the PR's manifest (version 2).
 
 ### Rules (`app/src/optimizer/arbitration/rules.py`, first match wins)
 
@@ -120,7 +141,7 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 
 | Workflow | What it does |
 | --- | --- |
-| `terraform-pr.yml` | Per changed stack: fmt, init, validate, tflint, checkov, plan, scope guard (`ci/scope_guard.py`: an agent PR may touch only the addresses in its `.optimizer/manifests/<id>.json`), plan comment |
+| `terraform-pr.yml` | Agent PRs first go through `edit-guard` (`ci/edit_guard_pr.py`): only an allowed edit, only `.tf` files in `terraform/sandbox/`, plus the PR's own manifest. Then per changed stack: fmt, init (`-lockfile=readonly`), validate, tflint, checkov, plan, scope guard (`ci/scope_guard.py`: an agent PR may touch only the addresses in its `.optimizer/manifests/<id>.json`), plan comment |
 | `terraform-apply.yml` | On push to `main`: applies `terraform/sandbox/` only, after approval in the `production` environment |
 | `optimizer-shadow.yml` | Started by hand only. Runs `optimizer run --no-synth --no-gate` as the agent role over OIDC, environment `optimizer-shadow`. The log shows counts only; results are uploaded as the encrypted `sealed-results` artifact. |
 
@@ -131,6 +152,8 @@ The thresholds are in `config.yaml` (`thresholds`, `ledger`). Each service can o
 | GitHub App, not a token | Scoped per repo, short-lived installation tokens, no merge rights. App ID 5935221, installation 186092251; key at `~/.config/aws-optimizer/github-app.pem` (600). |
 | MCP servers pinned by digest, tools restricted | The GitHub MCP server's PR toolset includes merge, so it runs with only `create_branch`, `create_pull_request`, `list_pull_requests` and `push_files` |
 | One plan address per agent change | Stops a `for_each` edit from reaching a protected sibling. This actually happened in M5 and was caught. |
+| A fixed list of Terraform edits, checked by code | What the AI reads is untrusted, so what it can cause is limited by code rather than by the prompt. It limits how a change is written, not what the agents may find: the rest is reported as a manual change. |
+| `final_snapshot = true` is refused on a `for_each` volume | It would change every volume in the map. The owner confirmed this on 2026-12-30. |
 | Snapshot before delete is two steps | Terraform can't snapshot and delete in one apply (`final_snapshot` must be applied first) |
 | Idle detection needs ≥24 h of data, decided in code | The model's call on brand-new resources wasn't consistent |
 | Replay eval is the main way to test agents | Live fixtures cost money and need ~48 h of metrics, and each can only be used once. Replay gives identical inputs every run for ~$0.10. Live runs are kept as same-day smoke tests when tools or AWS APIs change. |
@@ -169,6 +192,7 @@ M0–M9 from the spec, plus three additions. PR numbers are on `RonnieBoi1996/aw
 | `optimizer run --agents`, repo regrouped by pipeline stage, docstrings | PR #28 (includes #25, #26 and #27) |
 | `infra-live` removed; ledger bucket protected from `tf-apply` and workload roles | PR #28; `terraform/infra/` applied 2026-12-30, follow-up plan clean |
 | New layout: `app/` and `terraform/` | PR #30; no behavior change, no `terraform/infra/` apply needed |
+| Allowed Terraform edits: edit guard, `terraform_edits`, manifest version 2, `edit-guard` CI job | tests; replay eval passed 2026-12-30; still to confirm on a real agent PR after merging |
 
 The latest replay results are all passing:
 - `sandbox-baseline`: 8/8
@@ -207,7 +231,9 @@ Two things are waiting on time or data:
     - Before upgrading anything, check it's ≥2 weeks old and re-verify.
 12. **CI uses the user's own Anthropic key.** A separate key with a spend limit is recommended for CI shadow runs; it's unknown whether the user made one.
 13. **CI's AWS login can fail temporarily.** On 2026-12-30 both plan jobs got `Not authorized to perform sts:AssumeRoleWithWebIdentity` although the role's trust was correct, and passed on a re-run with no changes. The cause wasn't found. Re-run the failed jobs before investigating.
-14. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
+14. **An instance whose deletion needs a snapshot is always a manual change.** Terraform can't snapshot an instance before deleting it.
+15. **`terraform init` in CI doesn't update the lock file.** After changing a provider version, run `terraform init -upgrade` locally and commit `.terraform.lock.hcl`.
+16. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
 
 ## 7. How to run and test
 
@@ -291,7 +317,7 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 
 | Path | What |
 | --- | --- |
-| `app/config.yaml` | models, budgets, thresholds, ledger, GitHub targets, agents |
+| `app/config.yaml` | models, budgets, thresholds, ledger, GitHub targets, agents, allowed Terraform edits |
 | `app/context/<service>/` | `constraints.yaml` + `docs/` per service (untrusted data for the agents) |
 | `app/src/optimizer/cli/` | `optimizer` command: `run_cmds` (run, resume, pr), `eval_cmds`, `ops_cmds` |
 | `app/src/optimizer/core/` | config, data shapes (`schemas.py`), the model client (`llm.py`) |
@@ -300,7 +326,7 @@ terraform init -backend-config=backend.hcl && terraform plan -out=tfplan && terr
 | `app/src/optimizer/aws/` | read-only session with identity check, pricing, cache |
 | `app/src/optimizer/safety/` | secret scrubbing, protected resources (R1), validation |
 | `app/src/optimizer/arbitration/` | conflicts, rules R0–R8, human gate, decision ledger |
-| `app/src/optimizer/delivery/` | `synthesis/` (synthesizer, edits, checks, paths), `github/` (App auth, publisher), PR text |
+| `app/src/optimizer/delivery/` | `synthesis/` (synthesizer, edit guard, edits, checks, paths), `github/` (App auth, publisher), PR text |
 | `app/src/optimizer/evaluation/` | live eval (`app/evals/live/cases.yaml`), replay (`app/evals/replay/*.yaml`) |
 | `app/src/optimizer/observability/`, `ops/` | run logs, tracing, monitoring ingest, report; write audit, sealed results, smoke test |
 | `app/tests/<area>/` | mirrors `app/src/optimizer/<area>/` (`app/tests/pipeline/` covers `agent_orchestration/`); shared doubles in `app/tests/fakes.py`; CI script tests in `app/tests/ci/` |
