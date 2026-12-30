@@ -8,7 +8,8 @@ one of the edits in the catalogue below, and that edit is switched on in config.
   delete                    the resource's block, or its entry in its for_each map, removed
   snapshot_before_delete    `final_snapshot` switched on for one volume
   narrow_iam                a policy's statements replaced by literal ones that grant less
-  s3_lifecycle_transitions  one new lifecycle configuration that only has transitions
+  s3_lifecycle_transitions  one new lifecycle configuration: transitions, plus the cleanup of
+                            unfinished uploads that checkov requires. Nothing that deletes objects
 
 It reads the code's structure (a small HCL reader is included), not a diff. Outside the
 edited resource every byte must be the same. Whatever it can't read, or can't show to be
@@ -42,6 +43,8 @@ DELETE = ("aws_ebs_volume", "aws_instance")
 SNAPSHOT_TYPE = "aws_ebs_volume"
 NARROW_IAM = ("aws_iam_role_policy", "aws_iam_policy")
 LIFECYCLE_TYPE = "aws_s3_bucket_lifecycle_configuration"
+ABORT_BLOCK = "abort_incomplete_multipart_upload"
+MIN_ABORT_DAYS = 7
 STORAGE_CLASSES = ("STANDARD_IA", "ONEZONE_IA", "INTELLIGENT_TIERING", "GLACIER_IR", "GLACIER", "DEEP_ARCHIVE")
 
 # A proposal's change_kind -> the edits that can carry it out. `stop` and `other` have none.
@@ -1372,7 +1375,7 @@ def _bucket_ref(toks: list[Tok]) -> tuple[str, str | None] | None:
 
 
 def _lifecycle(s: _Stack, rtype: str, name: str, key: str | None, allowed: dict) -> str:
-    """Accept one new lifecycle configuration with only transitions.
+    """Accept one new lifecycle configuration with transitions and the cleanup of unfinished uploads.
 
     Args:
         s: The stack.
@@ -1409,7 +1412,11 @@ def _lifecycle(s: _Stack, rtype: str, name: str, key: str | None, allowed: dict)
 
 
 def _check_lifecycle_block(s: _Stack, block: Block) -> None:
-    """Check the new lifecycle configuration: whose bucket it is, and transitions only.
+    """Check the new lifecycle configuration: whose bucket it is, and that its rules can't delete objects.
+
+    Aborting an unfinished upload removes its leftover parts, never a stored object. checkov
+    (CKV_AWS_300) wants it in a rule for the whole bucket, so that is required here too: the
+    synthesizer then hears about it right away, not from CI.
 
     Args:
         s: The stack.
@@ -1433,8 +1440,9 @@ def _check_lifecycle_block(s: _Stack, block: Block) -> None:
                     "a bucket has only one lifecycle configuration")
     if not block.blocks("rule"):
         _refuse("the lifecycle configuration has no rule")
+    has_transition = cleans_up = False
     for rule in block.blocks("rule"):
-        _only(rule, {"id", "status"}, {"filter", "transition", "noncurrent_version_transition"})
+        _only(rule, {"id", "status"}, {"filter", "transition", "noncurrent_version_transition", ABORT_BLOCK})
         _plain(rule, "id", "string", r"[\w .:/-]+")
         _plain(rule, "status", "string", "Enabled")
         for f in rule.blocks("filter"):
@@ -1443,12 +1451,26 @@ def _check_lifecycle_block(s: _Stack, block: Block) -> None:
                 _plain(f, a.name, *(("string", r"[^\"]*") if a.name == "prefix" else ("number", r"\d+")))
         moves = [(t, "days") for t in rule.blocks("transition")]
         moves += [(t, "noncurrent_days") for t in rule.blocks("noncurrent_version_transition")]
-        if not moves:
-            _refuse("a lifecycle rule needs at least one transition")
+        aborts = rule.blocks(ABORT_BLOCK)
+        if not moves and not aborts:
+            _refuse(f"a lifecycle rule needs at least one transition or {ABORT_BLOCK}")
+        for a in aborts:
+            _only(a, {"days_after_initiation"}, set())
+            _plain(a, "days_after_initiation", "number", "[0-9]{1,4}")
+            if int(a.attr("days_after_initiation").value[0].text) < MIN_ABORT_DAYS:
+                _refuse(f"days_after_initiation must be at least {MIN_ABORT_DAYS}, so slow uploads aren't cut off")
+        filters = rule.blocks("filter")
+        has_transition = has_transition or bool(moves)
+        cleans_up = cleans_up or (bool(aborts) and len(filters) == 1 and not filters[0].items)
         for t, days in moves:
             _only(t, {days, "storage_class"}, set())
             _plain(t, days, "number", r"\d+")
             _plain(t, "storage_class", "string", "|".join(STORAGE_CLASSES))
+    if not has_transition:
+        _refuse("the lifecycle configuration needs at least one transition")
+    if not cleans_up:
+        _refuse(f"one rule with an empty `filter {{}}` must have {ABORT_BLOCK} (checkov CKV_AWS_300); "
+                "if the transition is limited to a prefix, add a second rule for it")
 
 
 def _only(block: Block, attrs: set[str], blocks: set[str]) -> None:
@@ -1463,7 +1485,7 @@ def _only(block: Block, attrs: set[str], blocks: set[str]) -> None:
         ok = x.name in attrs if isinstance(x, Attr) else x.type in blocks and not x.labels
         if not ok:
             _refuse(f"{x.name if isinstance(x, Attr) else x.type} isn't allowed in {block.type}: "
-                    "a new lifecycle configuration may only contain transitions")
+                    f"a new lifecycle configuration may only contain transitions and {ABORT_BLOCK}")
 
 
 def _plain(block: Block, name: str, kind: str, pattern: str) -> None:

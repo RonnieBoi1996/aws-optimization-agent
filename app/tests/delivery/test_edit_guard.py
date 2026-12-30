@@ -448,8 +448,14 @@ RULE = '''  rule {
       days          = 30
       storage_class = "STANDARD_IA"
     }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
   }
 '''
+ABORT = RULE[RULE.index("    abort"):RULE.rindex("  }")]
+CLEANUP = f'  rule {{\n    id     = "cleanup"\n    status = "Enabled"\n    filter {{}}\n{ABORT}  }}\n'
+PREFIX = RULE.replace("filter {}", 'filter {\n      prefix = "old/"\n    }')
 
 
 def lifecycle(bucket="aws_s3_bucket.logs.id", rule=RULE, name="logs", rtype="aws_s3_bucket_lifecycle_configuration", **kw):
@@ -472,7 +478,9 @@ def lifecycle(bucket="aws_s3_bucket.logs.id", rule=RULE, name="logs", rtype="aws
 
 def test_lifecycle_accepted():
     accepted(lifecycle(), "create")
-    accepted(lifecycle("aws_s3_bucket.logs.bucket", RULE.replace("filter {}", 'filter {\n      prefix = "old/"\n    }')), "create")
+    accepted(lifecycle("aws_s3_bucket.logs.bucket"), "create")
+    accepted(lifecycle(rule=PREFIX.replace(ABORT, "") + CLEANUP), "create")  # a prefix needs a second rule for the cleanup
+    accepted(lifecycle(rule=CLEANUP + PREFIX.replace(ABORT, "")), "create")
     at_end = S3_TF + f'\nresource "aws_s3_bucket_lifecycle_configuration" "logs" {{\n  bucket = aws_s3_bucket.logs.id\n{RULE}}}\n'
     accepted(check_edit(STACK, FILES, {**FILES, S3: at_end}, "storage_class",
                         "aws_s3_bucket_lifecycle_configuration.logs", ALLOWED), "create")
@@ -483,6 +491,13 @@ def test_lifecycle_accepted():
     (dict(rule=RULE.replace("    filter {}", "    noncurrent_version_expiration {\n      noncurrent_days = 1\n    }")), "expiration"),
     (dict(rule='  rule {\n    id     = "x"\n    status = "Enabled"\n  }\n'), "at least one transition"),
     (dict(rule=""), "no rule"),
+    (dict(rule=RULE.replace(ABORT, "")), "must have abort_incomplete"),       # checkov would fail it in CI
+    (dict(rule=PREFIX), "must have abort_incomplete"),
+    (dict(rule=CLEANUP), "at least one transition"),
+    (dict(rule=RULE.replace("initiation = 7", "initiation = 6")), "at least 7"),
+    (dict(rule=RULE.replace("initiation = 7", "initiation = var.days")), "days_after_initiation"),
+    (dict(rule=RULE.replace("initiation = 7", "initiation = 7\n      days = 1")), "days isn't allowed"),
+    (dict(rule=RULE + CLEANUP.replace(ABORT, "    expiration {\n      days = 90\n    }\n")), "expiration"),
     (dict(rule=RULE.replace("days          = 30", "days          = var.days")), "days"),
     (dict(rule=RULE.replace('"STANDARD_IA"', '"FREE"')), "storage_class"),
     (dict(rule=RULE + '  provisioner "local-exec" {\n    command = "true"\n  }\n'), "provisioner"),

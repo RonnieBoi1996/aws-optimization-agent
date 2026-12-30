@@ -1,6 +1,6 @@
 # Handoff: AWS optimization agent
 
-State as of **2026-12-30**, `main` at `99f53bf` (PR #31) plus the allowed Terraform edits (section 4). 458 tests pass.
+State as of **2026-12-30**, `main` at `99f53bf` (PR #31) plus the allowed Terraform edits (section 4). 465 tests pass.
 Read this first, then [README.md](../README.md).
 
 ## 1. What this is
@@ -96,7 +96,7 @@ All three agents use `claude-sonnet-5-5` (the "smart" role in `config.yaml`). Ea
 | `delete` (volume or instance) | Remove its block, or its entry in the `for_each` map. The map may be a `local` that nothing else uses |
 | `delete`, step 1 (volume) | `final_snapshot = true`; with `for_each`, `final_snapshot = each.key == "<its key>"` |
 | `narrow_permissions` | New statements in `policy = jsonencode({...})`, as plain values that code can show grant nothing new |
-| `storage_class` | One new `aws_s3_bucket_lifecycle_configuration` for the bucket, transitions only |
+| `storage_class` | One new `aws_s3_bucket_lifecycle_configuration` for the bucket: transitions, plus the cleanup of unfinished uploads (7 days or more) that checkov requires. Never expiration |
 | `stop`, `other` | None: always a manual change |
 
 - **`terraform_edits` in `config.yaml` switches these on.** It picks from the catalogue in `edit_guard.py`. An unknown name or a missing section stops startup, and an edit that is left out is off.
@@ -231,10 +231,9 @@ Two things are waiting on time or data:
     - Before upgrading anything, check it's ≥2 weeks old and re-verify.
 12. **CI uses the user's own Anthropic key.** A separate key with a spend limit is recommended for CI shadow runs; it's unknown whether the user made one.
 13. **CI's AWS login can fail temporarily.** On 2026-12-30 both plan jobs got `Not authorized to perform sts:AssumeRoleWithWebIdentity` although the role's trust was correct, and passed on a re-run with no changes. The cause wasn't found. Re-run the failed jobs before investigating.
-14. **An S3 storage-class PR passes the edit guard but fails checkov.** CKV_AWS_300 wants a rule that aborts incomplete uploads, and the allowed edit has transitions only. Until that is decided, a person has to finish such a PR.
-15. **An instance whose deletion needs a snapshot is always a manual change.** Terraform can't snapshot an instance before deleting it.
-16. **`terraform init` in CI doesn't update the lock file.** After changing a provider version, run `terraform init -upgrade` locally and commit `.terraform.lock.hcl`.
-17. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
+14. **An instance whose deletion needs a snapshot is always a manual change.** Terraform can't snapshot an instance before deleting it.
+15. **`terraform init` in CI doesn't update the lock file.** After changing a provider version, run `terraform init -upgrade` locally and commit `.terraform.lock.hcl`.
+16. **Disk space.** The monitoring images take about 1.3 GB, and the disk filled up once.
 
 ## 7. How to run and test
 

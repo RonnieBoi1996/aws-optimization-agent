@@ -109,9 +109,12 @@ EDIT_TEXT = {
                   "statement you don't change may stay exactly as it is.",
     "s3_lifecycle_transitions": "S3 storage class (change_kind storage_class): add one "
                                 "aws_s3_bucket_lifecycle_configuration to an existing file, with "
-                                "`bucket = aws_s3_bucket.<name>.id` and rules that contain only id, status, filter and "
-                                "transition or noncurrent_version_transition (days and storage_class). Nothing that "
-                                'expires or aborts. The plan address is the new resource, action "create".',
+                                "`bucket = aws_s3_bucket.<name>.id` and rules that contain only id, status, filter, "
+                                "transition or noncurrent_version_transition (days and storage_class), and "
+                                "abort_incomplete_multipart_upload. One rule with an empty `filter {}` must have "
+                                "abort_incomplete_multipart_upload { days_after_initiation = 7 } (7 or more); if the "
+                                "transition is limited to a prefix, put this in a second rule. Nothing that "
+                                'expires. The plan address is the new resource, action "create".',
 }
 
 

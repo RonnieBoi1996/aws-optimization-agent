@@ -94,7 +94,7 @@ terraform_edits:
   delete: [aws_ebs_volume, aws_instance]
   snapshot_before_delete: true     # false: a deletion that needs a snapshot becomes a manual change
   narrow_iam: [aws_iam_role_policy, aws_iam_policy]
-  s3_lifecycle_transitions: true   # one new lifecycle configuration per bucket, transitions only
+  s3_lifecycle_transitions: true   # one new lifecycle configuration per bucket: transitions + unfinished-upload cleanup
 
 # Decision memory (rule R0): don't re-propose what was already decided.
 # The ledger is compiled by `optimizer ledger sync` (automatic after runs) from your
