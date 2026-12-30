@@ -9,3 +9,6 @@
 /.github/    @RonnieBoi1996
 /ci/         @RonnieBoi1996
 /scripts/    @RonnieBoi1996
+# Which Terraform edits the AI may make (terraform_edits; CI reads it from main), and the code that checks them.
+/app/config.yaml  @RonnieBoi1996
+/app/src/optimizer/delivery/synthesis/  @RonnieBoi1996

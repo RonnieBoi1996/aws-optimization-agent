@@ -79,6 +79,10 @@ def _decisions_md(proposals: list[dict], decisions: list[dict], human: list[dict
     return lines + [""]
 
 
+# Synthesis results that leave the work to a person, however they came about.
+CHANGE_LABELS = {"manual": "**needs a manual change**", "gave_up": "**needs a manual change**"}
+
+
 def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], rejected: list[dict],
                    agent_stop: str, usage_table: str, skipped: list[dict] | None = None,
                    changes: list[dict] | None = None, decisions: list[dict] | None = None,
@@ -138,7 +142,9 @@ def render_summary(run_id: str, proposals: list[dict], unmanaged: list[dict], re
                   "| Proposal | Result | Stack | Plan scope / reason |", "| --- | --- | --- | --- |"]
         for c in changes:
             scope = ", ".join(f"`{x['address']}` {'/'.join(x['actions'])}" for x in c.get("plan_changes") or [])
-            lines.append(f"| {c['proposal_id']} | {c['status']} | {c.get('stack', '')} | {scope or c.get('reason', '')} |")
+            reason = " ".join((c.get("reason") or "").split()).replace("|", "\\|")  # one table row, whatever it holds
+            lines.append(f"| {c['proposal_id']} | {CHANGE_LABELS.get(c['status'], c['status'])} | {c.get('stack', '')} "
+                         f"| {scope or reason} |")
         lines += ["", "Files: `changes/<proposal>/` (change.diff, manifest.json, pr_description.md). "
                   "To open one as a PR: `optimizer pr --run-id <run> --proposal <proposal>`.", ""]
     lines += ["## Token usage", "", "```text", usage_table, "```", ""]

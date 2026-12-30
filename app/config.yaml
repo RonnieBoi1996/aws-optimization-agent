@@ -82,6 +82,20 @@ synthesizer:
   max_proposals_per_run: 5   # Terraform changes written per run (one Sonnet loop each)
   max_turns: 8               # per proposal, including retries after failed checks
 
+# The only Terraform edits the synthesizer may make. Code refuses everything else, here and in CI
+# (CI reads this file from main, never from the PR). Each line picks from a fixed catalogue in
+# src/optimizer/delivery/synthesis/edit_guard.py; an unknown name stops startup, and an edit you
+# leave out is off. An approved change that doesn't fit is reported as "needs a manual change".
+terraform_edits:
+  resize:                          # resource type: the size attribute that may change
+    aws_instance: instance_type
+    aws_lambda_function: memory_size
+    # aws_db_instance: instance_class    # supported, off by default
+  delete: [aws_ebs_volume, aws_instance]
+  snapshot_before_delete: true     # false: a deletion that needs a snapshot becomes a manual change
+  narrow_iam: [aws_iam_role_policy, aws_iam_policy]
+  s3_lifecycle_transitions: true   # one new lifecycle configuration per bucket, transitions only
+
 # Decision memory (rule R0): don't re-propose what was already decided.
 # The ledger is compiled by `optimizer ledger sync` (automatic after runs) from your
 # gate answers and the agent PRs' outcomes; see src/optimizer/arbitration/ledger.py.

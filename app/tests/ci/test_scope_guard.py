@@ -31,7 +31,8 @@ def manifest(tmp_path, changes, name="p1", **extra):
     Returns:
         The manifest path.
     """
-    data = {"version": 1, "proposal_id": name, "changes": changes, **extra}
+    changes = [{"for_each_key": None, **c} for c in changes]
+    data = {"version": 2, "proposal_id": name, "change_kind": "resize_down", "changes": changes, **extra}
     p = tmp_path / f"{name}.json"
     p.write_text(json.dumps(data))
     return p
@@ -130,10 +131,15 @@ def test_declared_but_missing_from_plan_warns_only(tmp_path):
 
 
 @pytest.mark.parametrize("bad", [
+    {"version": 1, "proposal_id": "x", "change_kind": "delete", "changes": []},
     {"version": 2, "proposal_id": "x", "changes": []},
-    {"version": 1, "changes": []},
-    {"version": 1, "proposal_id": "x", "changes": [{"stack": "s", "address": "a", "actions": ["destroy"]}]},
-    {"version": 1, "proposal_id": "x", "changes": [{"stack": "s", "address": "a", "actions": []}]},
+    [],
+    {"version": 2, "proposal_id": "x", "change_kind": "delete", "changes": [{"stack": "s", "address": "a", "actions": ["delete"]}]},
+    {"version": 2, "change_kind": "delete", "changes": []},
+    {"version": 2, "proposal_id": "x", "change_kind": "delete",
+     "changes": [{"stack": "s", "address": "a", "actions": ["destroy"], "for_each_key": None}]},
+    {"version": 2, "proposal_id": "x", "change_kind": "delete",
+     "changes": [{"stack": "s", "address": "a", "actions": [], "for_each_key": None}]},
 ])
 def test_invalid_manifests_rejected(tmp_path, bad):
     p = tmp_path / "bad.json"

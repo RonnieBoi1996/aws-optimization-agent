@@ -13,8 +13,8 @@ files and lock files are included so the list is complete. The Python project is
 
 ## `.github/`: GitHub configuration
 
-- **`.github/CODEOWNERS`**: makes you the required reviewer for every file, with `terraform/`, `.github/`, `ci/` and `scripts/` listed explicitly. GitHub enforces it through the "code-owner approval" ruleset on `main`.
-- **`.github/workflows/terraform-pr.yml`**: runs on every PR: per changed stack it runs fmt → validate → tflint → checkov → plan → scope guard, then posts one comment. It assumes the `tf-plan` role over OIDC, runs the `ci/` scripts from the base branch, and its `required` job is the single check the ruleset requires.
+- **`.github/CODEOWNERS`**: makes you the required reviewer for every file, with `terraform/`, `.github/`, `ci/`, `scripts/`, `app/config.yaml` and the synthesis code listed explicitly. GitHub enforces it through the "code-owner approval" ruleset on `main`.
+- **`.github/workflows/terraform-pr.yml`**: runs on every PR. For agent PRs the `edit-guard` job comes first (`ci/edit_guard_pr.py`), and nothing runs Terraform on their code until it passes; for human PRs it passes right away. Then per changed stack it runs fmt → validate → tflint → checkov → plan → scope guard, then posts one comment. It assumes the `tf-plan` role over OIDC, runs the `ci/` scripts from the base branch, and its `required` job is the single check the ruleset requires.
 - **`.github/workflows/terraform-apply.yml`**: runs after a merge to `main`. It waits for your approval in the `production` environment, assumes `tf-apply`, re-plans, runs the scope guard again and applies exactly that plan, then posts the result to the merged PR. It applies only `terraform/sandbox/`.
 - **`.github/workflows/optimizer-shadow.yml`**: the shadow run in CI, started by hand (no schedule): it assumes `optimizer-agent-read` over OIDC and runs the graph with no synthesis and no gate. The log only gets counts (`optimizer ci-summary`), and the full results are encrypted (`optimizer seal`) and uploaded as an artifact you fetch with `optimizer fetch-runs`.
 
@@ -25,10 +25,12 @@ files and lock files are included so the list is complete. The Python project is
 
 ## `ci/`: scripts the Terraform pipeline runs
 
-All are stdlib-only Python, so they run on a bare GitHub runner, and the PR workflow takes them from the base branch.
+All are stdlib-only Python (except `edit_guard_pr.py`, which needs PyYAML), so they run on a bare GitHub runner, and the PR workflow takes them from the base branch.
 
 - **`ci/detect_stacks.py`**: works out which Terraform stacks a PR or push changed, from the list of changed files. Changes to `.tflint.hcl`, the workflows or `ci/` select every stack. It writes the list to `$GITHUB_OUTPUT` for both workflows; `slug` makes safe names for concurrency groups and artifacts.
 - **`ci/plan_summary.py`**: reduces `terraform show -json tfplan` to addresses and actions, with no attribute values. Its output is the only plan data that leaves the plan job, and `scope_guard.py` is its only consumer.
+- **`ci/edit_guard_pr.py`**: accepts an agent PR only if it contains one of the Terraform edits allowed by `terraform_edits`, modifies nothing but `.tf` files in `terraform/sandbox/`, and adds its own manifest. It loads `edit_guard.py` and `app/config.yaml` from the base branch and reads the PR as data from git.
+- **`ci/requirements-edit-guard.txt`**: PyYAML for that script, pinned by version and hash (a test keeps it equal to `app/uv.lock`).
 - **`ci/scope_guard.py`**: compares the plan summary with the PR's manifest. Agent PRs (branch `optimizer/…` or a manifest added) fail on any undeclared address or action; human PRs just get a summary with deletes and replaces flagged. It runs in both workflows.
 - **`ci/mask_text.py`**: replaces the exact values in the `MASK_VALUES` env var (the account ID and alert email, from GitHub secrets) in plan and apply text, in place. It runs before anything is posted to the public PR.
 - **`ci/pr_comment.py`**: posts the pipeline's results to the PR with the `gh` CLI: one comment per PR, updated on re-runs (`plan`), and the apply result after the merge (`apply`). It reads the masked plan text and each job's result.
@@ -38,7 +40,7 @@ All are stdlib-only Python, so they run on a bare GitHub runner, and the PR work
 Every `uv` command runs from here. `runs/`, `out/`, `.cache/` and `.venv/` are created here too, and git ignores them.
 
 - **`app/README.md`**: a short guide to this folder: the basic commands and what each subfolder holds. The package build needs it (`readme` in `pyproject.toml`).
-- **`app/config.yaml`**: the one place to tune the optimizer: region, models, thresholds for rules R4–R7, budgets, feature flags, GitHub targets (only this repo's `terraform/sandbox/`) and ledger settings. It's read by `app/src/optimizer/core/config.py` at startup. The account ID is deliberately not in it; it comes from the `OPTIMIZER_AWS_ACCOUNT_ID` env var.
+- **`app/config.yaml`**: the one place to tune the optimizer: region, models, thresholds for rules R4–R7, budgets, feature flags, GitHub targets (only this repo's `terraform/sandbox/`), the Terraform edits the synthesizer may make (`terraform_edits`, which CI reads from `main`) and ledger settings. It's read by `app/src/optimizer/core/config.py` at startup. The account ID is deliberately not in it; it comes from the `OPTIMIZER_AWS_ACCOUNT_ID` env var.
 - **`app/pyproject.toml`**: the Python package definition: name, dependencies (anthropic, boto3, langgraph, mcp, OpenTelemetry…) and the `optimizer` command entry point. `uv` reads it to build `.venv/`.
 - **`app/uv.lock`**: the exact version of every dependency, written by `uv lock`. CI's `uv sync --frozen` installs exactly these versions, so runs are reproducible.
 - **`app/.python-version`**: says Python 3.12. `uv` uses it to pick the interpreter.
@@ -177,7 +179,7 @@ The agents get these files in the cached part of their prompt (via `app/src/opti
 ### `core/`: shared by everything
 
 - **`core/__init__.py`**: package marker: configuration, data shapes, the model client.
-- **`core/config.py`**: loads `config.yaml` and validates it with pydantic, so a typo fails at startup. It also reads the account ID from the environment and refuses one written in the YAML.
+- **`core/config.py`**: loads `config.yaml` and validates it with pydantic, so a typo fails at startup. `terraform_edits` is required and checked against the catalogue in `edit_guard.py`. It also reads the account ID from the environment and refuses one written in the YAML.
 - **`core/llm.py`**: the wrapper around the Anthropic SDK: builds requests with the cached prefix in a fixed order, records tokens and estimated cost per agent, and stops the run if the token budget is exceeded. Every agent and the synthesizer call the model through it.
 - **`core/schemas.py`**: the shared data shapes: `AgentProposal` (what the model may say), `Proposal` (the validated record), evidence, impact and `ServiceConstraints`. Used across the agents, validation, rules and output.
 
@@ -189,11 +191,12 @@ The agents get these files in the cached part of their prompt (via `app/src/opti
 - **`delivery/github/app.py`**: GitHub App authentication: signs a short JWT with the App's private key (kept outside the repo) and trades it for a 1-hour token limited to one repo. The token goes only to the GitHub MCP server's environment.
 - **`delivery/github/publisher.py`**: `optimizer pr`: re-applies a synthesized change on a fresh clone, re-runs every check, then opens one PR through the official GitHub MCP server (Docker), started with only four tools. No model is involved.
 - **`delivery/synthesis/__init__.py`**: package marker.
-- **`delivery/synthesis/synthesizer.py`**: the IaC synthesizer: gives the model the stack's `.tf` files and one approved proposal, gets back search-and-replace edits, and runs `checks.py` until they pass (with retries). It can look up Terraform registry docs through the HashiCorp Terraform MCP server.
+- **`delivery/synthesis/synthesizer.py`**: the IaC synthesizer: gives the model the stack's `.tf` files and one approved proposal, gets back search-and-replace edits, and runs `edit_guard.py` and `checks.py` until they pass (with retries). A change that no allowed edit fits is recorded as needing a manual change. It can look up Terraform registry docs through the HashiCorp Terraform MCP server.
 - **`delivery/synthesis/edits.py`**: applies the model's exact search-and-replace edits to a checkout and produces the diff. An edit that doesn't match exactly once fails.
+- **`delivery/synthesis/edit_guard.py`**: the catalogue of Terraform edits the AI may make, and the check that an edit is one of them. It parses the code before and after, and refuses whatever it can't read or can't show to be allowed. Standard library only, because CI also loads it on its own (`ci/edit_guard_pr.py`).
 - **`delivery/synthesis/checks.py`**: code checks on a synthesized change: exactly one plan address that exists in the code, no IAM changes from cost proposals, the snapshot rule, then real `terraform fmt` and `validate`.
 - **`delivery/synthesis/paths.py`**: where the synthesizer may write: only stacks allowed in `config.yaml`, never `terraform/infra/`, `.github/`, `ci/` or `.optimizer/`. These rules can't be loosened by config.
-- **`delivery/synthesis/workspace.py`**: clones the target repo read-only over public HTTPS (no credentials) and lists a stack's files for the synthesizer.
+- **`delivery/synthesis/workspace.py`**: clones the target repo read-only over public HTTPS (no credentials) and lists a stack's files for the synthesizer and, in full, for the edit guard.
 
 ### `evaluation/`: testing the agents
 
@@ -222,7 +225,7 @@ The agents get these files in the cached part of their prompt (via `app/src/opti
 - **`agent_orchestration/context.py`**: `load_context`: reads every resource's tags (tagging API) and the `app/context/` folders, producing the tag map used by validation and the quoted context text for the prompt.
 - **`agent_orchestration/graph.py`**: the LangGraph workflow: load context → agents in parallel → validate → conflicts → rules → human gate → synthesize → write output. It wires together almost every other module.
 - **`agent_orchestration/run.py`**: drives one run: checkpoints it in SQLite (`runs/checkpoints.sqlite`), answers gate pauses, resumes after a restart, then triggers ledger sync and ingest. Also the code behind `optimizer pr`.
-- **`agent_orchestration/output.py`**: writes `out/<run_id>/`: JSON for machines and a markdown summary (`summary.md`) of proposals and decisions for you.
+- **`agent_orchestration/output.py`**: writes `out/<run_id>/`: JSON for machines and a markdown summary (`summary.md`) of proposals, decisions and changes for you, including the ones that need a manual change.
 
 ### `safety/`: never trust what is read or proposed
 
@@ -245,14 +248,17 @@ All tests run without AWS or a real model: moto, fakes and a scripted model stan
 - **`app/tests/arbitration/test_gate.py`**: the human gate's briefs, the CLI reviewer, and pause → restart → resume through the real graph and SQLite checkpointer.
 - **`app/tests/arbitration/test_ledger.py`**: building the ledger from answers and PR outcomes, expiry, "the evidence changed", exact matching and R0's place before every other rule.
 - **`app/tests/ci/test_detect_and_comment.py`**: `detect_stacks.py` (which stacks a change selects), `pr_comment.py` (truncation, size limit, no breaking out of code fences) and `mask_text.py`.
+- **`app/tests/ci/test_edit_guard_pr.py`**: `edit_guard_pr.py` on small git repos: allowed edits pass; other code, other files, a mismatched manifest and a PR that edits `config.yaml` are refused. Also checks how `terraform-pr.yml` is wired (job order, trusted checkout, read-only lock file).
 - **`app/tests/ci/test_scope_guard.py`**: `plan_summary.py` and `scope_guard.py`: exact scope passes; undeclared addresses, deletes and replaces fail; human PRs pass.
 - **`app/tests/ci/test_actions_pinned.py`**: fails if any action in `.github/workflows/` isn't pinned to a full commit SHA.
-- **`app/tests/core/test_config.py`**: `config.yaml` loads; the account ID comes only from the environment; unknown keys are rejected.
+- **`app/tests/core/test_config.py`**: `config.yaml` loads; the account ID comes only from the environment; unknown keys are rejected; a missing or unknown `terraform_edits` stops startup.
 - **`app/tests/core/test_llm.py`**: the cached prefix stays byte-identical across runs, cache breakpoints stay within the limit, usage is recorded and the budget stops a run cleanly.
-- **`app/tests/delivery/test_delivery.py`**: the synthesizer end to end: paths, edits, every check (with real `terraform fmt`/`validate`), retries, manifest matching the scope guard, no account ID in PR text, and the publisher opening exactly one PR.
+- **`app/tests/delivery/test_edit_guard.py`**: the edit guard on its own: for each allowed edit an accepted example and near misses, plus code it can't read. Refused edits are only text; Terraform never runs.
+- **`app/tests/delivery/test_delivery.py`**: the synthesizer end to end: paths, edits, every check (with real `terraform fmt`), Terraform not running on a refused edit, retries and manual changes, manifest matching the scope guard, no account ID in PR text, and the publisher opening exactly one PR.
 - **`app/tests/evaluation/test_live_eval.py`**: the live scorer: hits, misses, false positives, "not ready", unscored resources, and that `cases.yaml` is valid.
 - **`app/tests/evaluation/test_replay.py`**: replay scenarios load, replay tools are identical to the live ones, scenarios can't leak the answer, and a scripted run is scored end to end.
 - **`app/tests/observability/test_monitoring.py`**: run log → table rows, spans → OTLP, and that the committed dashboards match `generate.py`.
 - **`app/tests/ops/test_ops.py`**: sealing and unsealing (including tampering and key-file permissions), the CloudTrail audit, report metrics and the counts-only public summary.
+- **`app/tests/pipeline/test_output.py`**: `summary.md` marks the changes that need a person.
 - **`app/tests/pipeline/test_run_agents.py`**: `optimizer run --agents`: parsing, rejecting typos, and resume using the same agents the run started with.
 - **`app/tests/safety/test_scrub.py`**: secret patterns are redacted, normal AWS data is left alone, and untrusted blocks can't be escaped.

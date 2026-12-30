@@ -4,7 +4,7 @@ You pick the proposal; until the M7 human gate exists, that choice IS the gate.
 No model is involved here. Steps:
   1. Load out/<run_id>/changes/<proposal_id>/ (the synthesizer's accepted edits).
   2. Fresh clone of the base branch; re-apply the edits and re-run every check
-     (paths, addresses, snapshot rule, no IAM, fmt, validate). If main moved and
+     (paths, edit guard, addresses, snapshot rule, no IAM, fmt, validate). If main moved and
      the edits no longer fit, stop: re-run the optimizer instead of guessing.
   3. Through the official GitHub MCP server, started with exactly four tools:
      list_pull_requests (don't open a duplicate), create_branch, push_files
@@ -165,7 +165,8 @@ async def publish(config: Config, run_id: str, proposal_id: str, *, server: Any 
         try:
             checked = check_change(clone, stack, result["edits"], result["plan_changes"],
                                    bool(proposal["requires_snapshot"]),
-                                   plugin_cache or PROJECT_ROOT / ".cache" / "terraform-plugins", proposal["agent"])
+                                   plugin_cache or PROJECT_ROOT / ".cache" / "terraform-plugins", proposal["agent"],
+                                   change_kind=proposal.get("change_kind"), allowed=config.terraform_edits)
         except ValueError as e:
             raise RuntimeError(f"the change no longer passes its checks on {base} ({base_sha[:8]}); "
                                f"re-run the optimizer.\n{e}") from None
@@ -175,7 +176,7 @@ async def publish(config: Config, run_id: str, proposal_id: str, *, server: Any 
     title = render.pr_title(result["title"], proposal, acct)
     body = render.pr_body(proposal, run_id, stack, repo, checked.plan_changes, result["explanation"],
                           checked.diff, acct)
-    manifest = render.manifest(proposal_id, stack, checked.plan_changes)
+    manifest = render.manifest(proposal_id, stack, proposal["change_kind"], checked.plan_changes)
     files = [{"path": p, "content": c} for p, c in sorted(checked.files.items())]
     files.append({"path": render.manifest_path(proposal_id), "content": json.dumps(manifest, indent=2) + "\n"})
     message = render.mask_account(f"{title}\n\nProposal {proposal_id}, optimizer run {run_id}.", acct)

@@ -14,12 +14,16 @@ Human PRs just get a summary of creates/updates/replaces/deletes.
 
 Manifest format (one file per proposal, .optimizer/manifests/<proposal_id>.json):
   {
-    "version": 1,
+    "version": 2,
     "proposal_id": "cost-20261125-001",
+    "change_kind": "delete",
     "changes": [
-      {"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}
+      {"stack": "terraform/sandbox", "address": "aws_ebs_volume.v[\\"data\\"]", "actions": ["delete"],
+       "for_each_key": "data"}
     ]
   }
+`change_kind` and `for_each_key` (null without for_each) are for the edit guard
+(ci/edit_guard_pr.py), which checks the code before anything is planned.
 
 Writes a markdown result to --out (for the PR comment). Exit code 1 = blocked.
 """
@@ -63,7 +67,7 @@ class GuardResult:
 
 
 def load_manifest(path: Path) -> dict:
-    """Read and validate one change manifest.
+    """Read and validate one change manifest file.
 
     Args:
         path: Manifest file.
@@ -75,19 +79,41 @@ def load_manifest(path: Path) -> dict:
         ManifestError: If it is unreadable or malformed.
     """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
         raise ManifestError(f"{path}: unreadable manifest ({e})") from e
-    if data.get("version") != 1:
-        raise ManifestError(f"{path}: version must be 1")
+    return parse_manifest(text, str(path))
+
+
+def parse_manifest(text: str, path: str) -> dict:
+    """Validate a change manifest's content.
+
+    Args:
+        text: The JSON text.
+        path: Where it came from, for messages.
+
+    Returns:
+        The manifest dict.
+
+    Raises:
+        ManifestError: If it is malformed.
+    """
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ManifestError(f"{path}: unreadable manifest ({e})") from e
+    if not isinstance(data, dict) or data.get("version") != 2:
+        raise ManifestError(f"{path}: version must be 2; re-run the optimizer to get a new one")
     if not isinstance(data.get("proposal_id"), str) or not data["proposal_id"]:
         raise ManifestError(f"{path}: proposal_id is required")
+    if not isinstance(data.get("change_kind"), str) or not data["change_kind"]:
+        raise ManifestError(f"{path}: change_kind is required")
     changes = data.get("changes")
     if not isinstance(changes, list):
         raise ManifestError(f"{path}: changes must be a list")
     for c in changes:
-        if not isinstance(c, dict) or not {"stack", "address", "actions"} <= c.keys():
-            raise ManifestError(f"{path}: each change needs stack, address, actions")
+        if not isinstance(c, dict) or not {"stack", "address", "actions", "for_each_key"} <= c.keys():
+            raise ManifestError(f"{path}: each change needs stack, address, actions, for_each_key")
         bad = set(c["actions"]) - VALID_ACTIONS
         if bad or not c["actions"]:
             raise ManifestError(f"{path}: invalid actions {sorted(bad) or '[]'} for {c['address']}")

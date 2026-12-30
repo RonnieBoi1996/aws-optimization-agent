@@ -1,6 +1,8 @@
 # Terraform checks on every pull request (section 7).
 #
-# Per changed stack: fmt -> validate -> tflint -> checkov -> plan -> scope guard,
+# First, for the optimizer's own PRs: the edit guard (is this an edit the AI may make?).
+# Terraform only runs on their code after it passes. Then,
+# per changed stack: fmt -> validate -> tflint -> checkov -> plan -> scope guard,
 # each its own job (so each shows as its own check), then one PR comment with
 # every result. The `required` job is the single check to mark as required in
 # the ruleset: it always runs and fails if any step failed.
@@ -60,6 +62,48 @@ jobs:
           python3 .trusted/ci/detect_stacks.py --mode pr --base "$BASE_SHA" --head "$HEAD_SHA" \
             "${stack_args[@]}" --github-output "$GITHUB_OUTPUT"
 
+  # Agent PRs may only contain the Terraform edits allowed by `terraform_edits` in main's
+  # app/config.yaml. Everything that runs `terraform init` or reads the code with a tool needs this
+  # job. It always runs and passes for human PRs: a skipped job would skip the jobs that need it.
+  edit-guard:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      # From an optimizer/ branch, or opened by the GitHub App.
+      IS_AGENT_PR: ${{ startsWith(github.event.pull_request.head.ref, 'optimizer/') || github.event.pull_request.user.login == 'aws-optimizer-agent-ronnieboi1996[bot]' }}
+    steps:
+      - name: Not an agent PR
+        if: env.IS_AGENT_PR != 'true'
+        run: echo "Opened by a person, so there is nothing to check here."
+      # Side by side, not one inside the other, so no file of the PR can stand in for a trusted one.
+      - name: Checkout the PR (read as data only)
+        if: env.IS_AGENT_PR == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pr
+          fetch-depth: 0 # the guard compares the base commit with the commit that gets planned
+          persist-credentials: false
+      - name: Checkout trusted CI scripts, edit guard and config (base branch)
+        if: env.IS_AGENT_PR == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .trusted
+          persist-credentials: false
+      - name: Edit guard
+        if: env.IS_AGENT_PR == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/guard"
+          "$RUNNER_TEMP/guard/bin/pip" install --quiet --disable-pip-version-check --only-binary :all: \
+            --require-hashes -r .trusted/ci/requirements-edit-guard.txt
+          # GITHUB_SHA is the PR merged into the base branch: the commit the other jobs check out.
+          "$RUNNER_TEMP/guard/bin/python" .trusted/ci/edit_guard_pr.py \
+            --repo pr --base "$BASE_SHA" --head "$GITHUB_SHA" --head-ref "$HEAD_REF"
+
   fmt:
     name: fmt (${{ matrix.stack.dir }})
     needs: detect
@@ -86,7 +130,7 @@ jobs:
 
   validate:
     name: validate (${{ matrix.stack.dir }})
-    needs: detect
+    needs: [detect, edit-guard]
     if: needs.detect.outputs.any == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -107,12 +151,12 @@ jobs:
         env:
           STACK_DIR: ${{ matrix.stack.dir }}
         run: |
-          terraform -chdir="$STACK_DIR" init -backend=false -input=false
+          terraform -chdir="$STACK_DIR" init -backend=false -input=false -lockfile=readonly
           terraform -chdir="$STACK_DIR" validate -no-color
 
   tflint:
     name: tflint (${{ matrix.stack.dir }})
-    needs: detect
+    needs: [detect, edit-guard]
     if: needs.detect.outputs.any == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -145,7 +189,7 @@ jobs:
 
   checkov:
     name: checkov (${{ matrix.stack.dir }})
-    needs: detect
+    needs: [detect, edit-guard]
     if: needs.detect.outputs.any == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -178,7 +222,7 @@ jobs:
 
   plan:
     name: plan (${{ matrix.stack.dir }})
-    needs: [detect, validate]
+    needs: [detect, edit-guard, validate]
     # Never for forks: no AWS credentials for code we don't control.
     if: needs.detect.outputs.any == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
@@ -217,9 +261,10 @@ jobs:
         env:
           STACK_DIR: ${{ matrix.stack.dir }}
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        # -lockfile=readonly: only the providers in the committed lock file, with their checksums.
         # State keys have no terraform/ prefix (infra/..., sandbox/...): the stacks moved, the state didn't.
         run: |
-          terraform -chdir="$STACK_DIR" init -input=false \
+          terraform -chdir="$STACK_DIR" init -input=false -lockfile=readonly \
             -backend-config="bucket=$TF_STATE_BUCKET" \
             -backend-config="key=${STACK_DIR#terraform/}/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" \
@@ -299,7 +344,7 @@ jobs:
           if-no-files-found: ignore
 
   comment:
-    needs: [detect, fmt, validate, tflint, checkov, plan, scope-guard]
+    needs: [detect, edit-guard, fmt, validate, tflint, checkov, plan, scope-guard]
     if: always() && needs.detect.outputs.any == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
@@ -330,7 +375,7 @@ jobs:
 
   # The ONE check to require in the ruleset. Always runs; fails if anything failed.
   required:
-    needs: [detect, fmt, validate, tflint, checkov, plan, scope-guard]
+    needs: [detect, edit-guard, fmt, validate, tflint, checkov, plan, scope-guard]
     if: always()
     runs-on: ubuntu-24.04
     permissions: {}

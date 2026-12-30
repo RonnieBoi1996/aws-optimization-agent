@@ -153,7 +153,8 @@ def _finish(config: Config, rt: Runtime, run_id: str, final: dict | None, waitin
           f"findings, {len(final['rejected'])} rejected by validation (agent: {final.get('agent_stop')}).")
     print("Decisions: " + (", ".join(f"{n} {s}" for s, n in counts.items() if n) or "none (no proposals)"))
     for c in final.get("changes", []):
-        print(f"  change {c['proposal_id']}: {c['status']}" + (f" ({c['reason']})" if c.get("reason") else ""))
+        print(f"  change {c['proposal_id']}: {'needs a manual change' if c['status'] in ('manual', 'gave_up') else c['status']}"
+              + (f" ({c['reason']})" if c.get("reason") else ""))
     print(f"Summary:  {final['output_dir']}/summary.md")
     print(f"Run log:  {rt.run_log.path}\n")
     print(rt.llm.usage.summary_table())

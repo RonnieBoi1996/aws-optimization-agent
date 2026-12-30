@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from optimizer.delivery.synthesis.edit_guard import check_allowed
 
 # The Python project folder (app/), not the repo root: config, context, evals, runs and out live here.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]  # app/src/optimizer/core/config.py -> app
@@ -119,8 +121,26 @@ class Config(_Strict):
     github: GithubConfig
     terraform_mcp: TerraformMcpConfig
     synthesizer: SynthesizerConfig = SynthesizerConfig()
+    # Plain dict, checked against the catalogue in edit_guard.py. No default: it must be a choice.
+    terraform_edits: dict
     ledger: LedgerConfig = LedgerConfig()
     agents: list[Literal["cost", "iam", "latency"]] = Field(default=["cost", "iam", "latency"], min_length=1)
+
+    @field_validator("terraform_edits", mode="before")
+    @classmethod
+    def _known_edits(cls, v: object) -> dict:
+        """Check the allowed Terraform edits against the catalogue.
+
+        Args:
+            v: The section as read from YAML.
+
+        Returns:
+            The section with every edit present (left out = off).
+
+        Raises:
+            ValueError: If it's empty or names an unknown edit, resource type or attribute.
+        """
+        return check_allowed(v)
 
     def resolve(self, relative: str) -> Path:
         """Turn a path from config (relative to app/) into an absolute path.
@@ -145,6 +165,7 @@ def load_config(path: Path | None = None) -> Config:
 
     Raises:
         ValueError: If the file contains an account ID.
+            Also if `terraform_edits` is missing.
         RuntimeError: If the account ID env var is not set.
         pydantic.ValidationError: If the config is invalid.
     """
@@ -155,6 +176,8 @@ def load_config(path: Path | None = None) -> Config:
     if "account_id" in raw.get("aws", {}):
         raise ValueError(f"Remove aws.account_id from {path}: this repo is public. "
                          f"Set the {ACCOUNT_ID_ENV} environment variable instead.")
+    if "terraform_edits" not in raw:
+        check_allowed(None)  # raises, with a clearer message than pydantic's "Field required"
     account_id = os.environ.get(ACCOUNT_ID_ENV, "").strip()
     if not account_id:
         raise RuntimeError(f"{ACCOUNT_ID_ENV} is not set. Export your 12-digit AWS account ID "
