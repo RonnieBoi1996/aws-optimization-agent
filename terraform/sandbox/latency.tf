@@ -87,7 +87,7 @@ resource "aws_lambda_function" "api_handler" {
   source_code_hash = data.archive_file.api_handler.output_base64sha256
   architectures    = ["x86_64"]
   memory_size      = 128
-  timeout          = 5
+  timeout          = 6
 
   logging_config {
     log_format = "JSON" # needed by the cold-start metric filter

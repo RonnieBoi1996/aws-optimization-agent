@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "proposal_id": "test-edit-guard-001",
+  "change_kind": "resize_up",
+  "changes": [
+    {
+      "stack": "terraform/sandbox",
+      "address": "aws_lambda_function.api_handler",
+      "actions": [
+        "update"
+      ],
+      "for_each_key": null
+    }
+  ]
+}
