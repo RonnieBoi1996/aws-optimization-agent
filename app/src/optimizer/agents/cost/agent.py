@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from mcp import Client, StdioServerParameters
 
 from optimizer.agents.loop import AgentResult, mcp_tools_to_anthropic, run_tool_loop, submit_tool
-from optimizer.core.config import REPO_ROOT, Config
+from optimizer.core.config import PROJECT_ROOT, Config
 from optimizer.core.llm import LLM, PromptPrefix
 from optimizer.core.schemas import AgentProposal
 
@@ -131,7 +131,7 @@ def server_params() -> StdioServerParameters:
             "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
     env = {k: os.environ[k] for k in keep if k in os.environ}
     return StdioServerParameters(command=sys.executable, args=["-m", "optimizer.agents.cost.server"],
-                                 env=env, cwd=str(REPO_ROOT))
+                                 env=env, cwd=str(PROJECT_ROOT))
 
 
 async def run_cost_agent(*, llm: LLM, config: Config, run_id: str, context_text: str,

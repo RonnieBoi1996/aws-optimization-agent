@@ -1,4 +1,4 @@
-# infra/: bootstrap stack
+# terraform/infra/: bootstrap stack
 
 This stack creates the trust and safety layer that everything else depends on.
 **You apply it by hand, with your SSO admin profile.** CI can plan it but never
@@ -15,7 +15,7 @@ to this stack's state, so it can't widen its own permissions.
 | Role `tf-plan` | `terraform plan` on PRs in both repos. `ReadOnlyAccess`, minus data-plane reads, plus state read and lock-file write |
 | Role `tf-apply` | `terraform apply` from the `production` environment of both repos. `PowerUserAccess` + IAM only under `/workload/` with a required boundary. Denied: optimizer roles, detection, state/audit bucket config |
 | Role `view-only` | Your daily browsing role (`ViewOnlyAccess`) |
-| Policy `workload-boundary` | Every role `tf-apply` creates (sandbox/) must carry it. Blocks IAM writes, org/account changes, the state, audit and ledger buckets, and the detection resources |
+| Policy `workload-boundary` | Every role `tf-apply` creates (terraform/sandbox/) must carry it. Blocks IAM writes, org/account changes, the state, audit and ledger buckets, and the detection resources |
 | CloudTrail trail + bucket | Multi-region management events. EventBridge needs an active trail. Logs expire after 90 days |
 | EventBridge → SNS, in eu-west-1 **and** us-east-1 | Emails you when `optimizer-agent-read`, `tf-plan` or `view-only` makes any write call (even a denied one). IAM/STS events arrive in us-east-1. S3 *object* writes are data events, which the trail logs only for `optimizer-agent-read` and `view-only` (advanced event selector; `tf-plan` legitimately writes lock files) |
 | Compute Optimizer opt-in | Free tier. The Cost agent reads its recommendations |
@@ -44,7 +44,7 @@ The state bucket is created by this stack, so the first apply uses local state,
 and the state is then moved into the bucket.
 
 ```bash
-cd infra
+cd terraform/infra
 export AWS_PROFILE=AdministratorAccess-<ACCOUNT_ID>
 export TF_VAR_alert_email="you@example.com"     # not committed anywhere
 
@@ -117,7 +117,7 @@ AWS_PROFILE=agent-dev aws iam create-user --user-name optimizer-detection-test  
 
 ## Rules for IAM roles that CI creates
 
-Every IAM role `tf-apply` creates (in `sandbox/`, see `sandbox/iam.tf`) must have:
+Every IAM role `tf-apply` creates (in `terraform/sandbox/`, see `terraform/sandbox/iam.tf`) must have:
 
 ```hcl
 path                 = "/workload/"
@@ -139,7 +139,7 @@ SNS email subscriptions (`count = 0`) and alerts stop reaching you. It isn't in 
 (public). Keep it in a git-ignored file that Terraform loads automatically:
 
 ```bash
-umask 077 && echo 'alert_email = "<your address>"' > infra/alert.auto.tfvars
+umask 077 && echo 'alert_email = "<your address>"' > terraform/infra/alert.auto.tfvars
 ```
 
 (`TF_VAR_alert_email` works too; CI uses the `ALERT_EMAIL` secret.) Before applying, check

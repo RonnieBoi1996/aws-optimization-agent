@@ -88,13 +88,13 @@ def handle(args, parser) -> int | None:
         import os
         from pathlib import Path
 
-        from optimizer.core.config import REPO_ROOT
+        from optimizer.core.config import PROJECT_ROOT
         from optimizer.ops.seal import seal
         pub = os.environ.get("RESULTS_PUBLIC_KEY", "")
         if "BEGIN PUBLIC KEY" not in pub:
             print("error: RESULTS_PUBLIC_KEY is not set: refusing to store results unencrypted", file=sys.stderr)
             return 1
-        Path(args.out).write_bytes(seal([REPO_ROOT / "runs", REPO_ROOT / "out"], pub))
+        Path(args.out).write_bytes(seal([PROJECT_ROOT / "runs", PROJECT_ROOT / "out"], pub))
         return 0
     if args.command == "ci-summary":
         from optimizer.core.config import load_config
@@ -104,11 +104,11 @@ def handle(args, parser) -> int | None:
         return 0
     if args.command == "fetch-runs":
         from optimizer.arbitration.ledger import auto_sync
-        from optimizer.core.config import REPO_ROOT, load_config
+        from optimizer.core.config import PROJECT_ROOT, load_config
         from optimizer.observability.monitoring import auto_ingest
         from optimizer.ops.seal import fetch_runs
         cfg = load_config()
-        got = fetch_runs(f"{cfg.github.owner}/aws-optimization-agent", REPO_ROOT, args.limit)
+        got = fetch_runs(f"{cfg.github.owner}/aws-optimization-agent", PROJECT_ROOT, args.limit)
         print(f"Opened {len(got)} scheduled run(s) into runs/ and out/" + (f": {got}" if got else ""))
         auto_sync(cfg)
         auto_ingest(cfg)

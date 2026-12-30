@@ -13,9 +13,9 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-# Repo root = two levels above this file's package directory (src/optimizer/..).
-REPO_ROOT = Path(__file__).resolve().parents[3]  # src/optimizer/core/config.py -> repo
-DEFAULT_CONFIG_PATH = REPO_ROOT / "config.yaml"
+# The Python project folder (app/), not the repo root: config, context, evals, runs and out live here.
+PROJECT_ROOT = Path(__file__).resolve().parents[3]  # app/src/optimizer/core/config.py -> app
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 
 
 class _Strict(BaseModel):
@@ -123,22 +123,22 @@ class Config(_Strict):
     agents: list[Literal["cost", "iam", "latency"]] = Field(default=["cost", "iam", "latency"], min_length=1)
 
     def resolve(self, relative: str) -> Path:
-        """Turn a path from config (relative to the repo root) into an absolute path.
+        """Turn a path from config (relative to app/) into an absolute path.
 
         Args:
-            relative: Path relative to the repo root.
+            relative: Path relative to app/ (PROJECT_ROOT).
 
         Returns:
             The absolute path.
         """
-        return REPO_ROOT / relative
+        return PROJECT_ROOT / relative
 
 
 def load_config(path: Path | None = None) -> Config:
     """Load and validate config.yaml, taking the account ID from the environment.
 
     Args:
-        path: Config file to load (defaults to config.yaml at the repo root).
+        path: Config file to load (defaults to app/config.yaml).
 
     Returns:
         The validated Config.

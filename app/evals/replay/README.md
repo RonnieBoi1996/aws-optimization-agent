@@ -47,7 +47,7 @@ context_dir: context         # docs/constraints folder, relative to the repo roo
 
 resources:                   # ARN -> tags. Every ARN here "exists".
   arn:aws:ec2:eu-west-1:111122223333:volume/vol-0123:
-    {Name: data-1, environment: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: my-case}
+    {Name: data-1, environment: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: my-case}
 
 cases:                       # the answer key; each id must tag exactly the resources it means
   - {id: my-case, agent: cost, expect: proposal, why: "..."}

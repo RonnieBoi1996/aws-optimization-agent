@@ -8,7 +8,7 @@ locals {
   # Everything that defines the optimizer's own identity lives under this IAM
   # path. tf-apply and the workload boundary deny writes to it (rule 4).
   protected_path = "/optimizer/"
-  # Roles/policies that tf-apply creates (sandbox/) must live under this path.
+  # Roles/policies that tf-apply creates (terraform/sandbox/) must live under this path.
   workload_path = "/workload/"
 
   iam_arn_prefix = "arn:${local.partition}:iam::${local.account_id}"

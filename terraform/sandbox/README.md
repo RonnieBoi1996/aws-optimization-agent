@@ -1,4 +1,4 @@
-# sandbox/: test fixtures for the optimizer
+# terraform/sandbox/: test fixtures for the optimizer
 
 Isolated by tags (`environment = sandbox`) and its own state key
 (`sandbox/terraform.tfstate`), because there's no separate sandbox account.
@@ -26,7 +26,7 @@ the function's log group turns each cold start's init time into the metric
 that metric. Any function you want judged for cold starts needs the same filter.
 
 The R6 / R7 cases (a cold-start fix that costs money, a memory saving that adds latency)
-are in the replay scenario [evals/replay/latency.yaml](../evals/replay/latency.yaml):
+are in the replay scenario [app/evals/replay/latency.yaml](../../app/evals/replay/latency.yaml):
 they need weeks of Compute Optimizer data and real traffic that a sandbox can't cheaply fake.
 
 ## M6 IAM fixtures (free)
@@ -39,7 +39,7 @@ they need weeks of Compute Optimizer data and real traffic that a sandbox can't 
 Both are under `/workload/` with the workload boundary, and trust only EC2 with no
 instance profile, so nothing can assume them.
 
-The ground truth is in [evals/live/cases.yaml](../evals/live/cases.yaml). The names are neutral
+The ground truth is in [app/evals/live/cases.yaml](../../app/evals/live/cases.yaml). The names are neutral
 on purpose: the agent sees Name tags, so a name like "idle-instance" would give
 the answer away.
 

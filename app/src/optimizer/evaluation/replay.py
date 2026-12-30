@@ -33,13 +33,13 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from optimizer.core.config import ACCOUNT_ID_ENV, REPO_ROOT, Config
+from optimizer.core.config import ACCOUNT_ID_ENV, PROJECT_ROOT, Config
 from optimizer.evaluation.live import (EVAL_TAG, FIXTURE_TYPES, SANDBOX_TAG, Case, EvalResult, SandboxInventory,
                              Seeded, render, score)
 
 log = logging.getLogger(__name__)
 
-SCENARIO_DIR = REPO_ROOT / "evals" / "replay"
+SCENARIO_DIR = PROJECT_ROOT / "evals" / "replay"
 FAKE_ACCOUNT = "111122223333"  # AWS's documentation account ID; never a real one (public repo)
 
 # The tools whose output depends on an argument; the scenario keys outputs by it.

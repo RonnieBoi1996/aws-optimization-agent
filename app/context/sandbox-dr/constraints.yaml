@@ -1,4 +1,4 @@
-# Disaster recovery (sandbox/ stack): the restore role used in DR drills.
+# Disaster recovery (terraform/sandbox/ stack): the restore role used in DR drills.
 owner: RonnieBoi1996
 criticality: high
 sla_p99_ms: null

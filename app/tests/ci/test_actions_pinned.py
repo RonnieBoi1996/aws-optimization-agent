@@ -1,11 +1,13 @@
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # app/tests/ci/ -> repo root
 
 
 def test_every_action_is_pinned_to_a_sha():
-    for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+    assert workflows, "no workflow files found: is ROOT the repo root?"
+    for wf in workflows:
         for line in wf.read_text().splitlines():
             m = re.search(r"uses:\s*([^\s#]+)", line)
             if m and not m.group(1).startswith("./"):

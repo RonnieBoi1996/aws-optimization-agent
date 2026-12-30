@@ -30,8 +30,7 @@ env:
   CHECKOV_VERSION: "3.4.11"
   AWS_REGION: eu-west-1
   # --- repo-specific settings ---
-  STACK_ARGS: "--stack-dirs infra sandbox"
-  STATE_KEY_PREFIX: ""
+  STACK_ARGS: "--stack-dirs terraform/infra terraform/sandbox"
 
 jobs:
   detect:
@@ -218,17 +217,18 @@ jobs:
         env:
           STACK_DIR: ${{ matrix.stack.dir }}
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        # State keys have no terraform/ prefix (infra/..., sandbox/...): the stacks moved, the state didn't.
         run: |
           terraform -chdir="$STACK_DIR" init -input=false \
             -backend-config="bucket=$TF_STATE_BUCKET" \
-            -backend-config="key=${STATE_KEY_PREFIX}${STACK_DIR}/terraform.tfstate" \
+            -backend-config="key=${STACK_DIR#terraform/}/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" \
             -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true"
       - name: terraform plan
         env:
           STACK_DIR: ${{ matrix.stack.dir }}
-          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }} # only infra/ declares it; ignored elsewhere
+          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }} # only terraform/infra/ declares it; ignored elsewhere
         run: |
           set -o pipefail
           terraform -chdir="$STACK_DIR" plan -input=false -lock-timeout=5m -no-color -out=tfplan 2>&1 \

@@ -16,7 +16,7 @@ output "role_arns" {
 }
 
 output "workload_boundary_arn" {
-  description = "Every IAM role tf-apply creates (sandbox/) must set permissions_boundary to this."
+  description = "Every IAM role tf-apply creates (terraform/sandbox/) must set permissions_boundary to this."
   value       = aws_iam_policy.workload_boundary.arn
 }
 

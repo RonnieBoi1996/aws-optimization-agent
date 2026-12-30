@@ -1,6 +1,6 @@
 """`optimizer audit-writes`: did optimizer-agent-read make any write call? Must be 0.
 
-The second half of section 2.5. The EventBridge rule (infra/detection.tf) alerts in
+The second half of section 2.5. The EventBridge rule (terraform/infra/detection.tf) alerts in
 real time; this script checks the record afterwards, e.g. before trusting a week
 of scheduled runs, and feeds metric 6 of `optimizer report`.
 
@@ -18,7 +18,7 @@ Regions: CloudTrail records each call in the region it was made in, and global
 services (IAM, STS) in us-east-1, so both are checked.
 
 Limit: LookupEvents only returns MANAGEMENT events. S3 object writes (data events) by
-the agent or view-only are logged by the trail too (infra/cloudtrail.tf) and DO trigger
+the agent or view-only are logged by the trail too (terraform/infra/cloudtrail.tf) and DO trigger
 the real-time alert email, but they don't show up here. They're in the trail's log
 files in the cloudtrail-<account>-<region> bucket.
 """
@@ -123,7 +123,7 @@ def run_audit(days: int, since: datetime | None = None) -> int:
         print(f"  {e['time']}  {e['region']}  {e['event']}" + (f"  (denied: {e['error']})" if e["error"] else "  SUCCEEDED"))
     if succeeded:
         print("A write by the agent role went through. Treat it as an incident: check the alert "
-              "e-mails, the role's policies (infra/iam_roles.tf) and who changed them.")
+              "e-mails, the role's policies (terraform/infra/iam_roles.tf) and who changed them.")
     elif denied:
         print("Nothing went through, but something tried: find out what made these calls.")
     try:  # the Safety panel on the dashboard (only if monitoring is running)

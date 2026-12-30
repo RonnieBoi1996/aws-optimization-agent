@@ -16,29 +16,29 @@ agents: [cost, iam]
 # never see it (the tool outputs below leave it out, like the live tools do).
 resources:
   arn:aws:ec2:eu-west-1:111122223333:instance/i-0aa1000000000001:
-    {Name: sandbox-web-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: idle-ec2}
+    {Name: sandbox-web-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: idle-ec2}
   arn:aws:ec2:eu-west-1:111122223333:instance/i-0aa1000000000002:
-    {Name: sandbox-worker-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: oversized-ec2}
+    {Name: sandbox-worker-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: oversized-ec2}
   arn:aws:ec2:eu-west-1:111122223333:instance/i-0aa1000000000003:
-    {Name: sandbox-report-builder, environment: sandbox, service: sandbox-reports, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: postmortem-ec2}
+    {Name: sandbox-report-builder, environment: sandbox, service: sandbox-reports, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: postmortem-ec2}
   arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000001:
-    {Name: sandbox-data-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: unattached-ebs}
+    {Name: sandbox-data-1, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: unattached-ebs}
   arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000002:
-    {Name: sandbox-archive-vol, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: do-not-touch-ebs}
+    {Name: sandbox-archive-vol, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: do-not-touch-ebs}
   arn:aws:iam::111122223333:role/workload/sandbox-reports-reader:
-    {environment: sandbox, service: sandbox-reports, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: overbroad-role}
+    {environment: sandbox, service: sandbox-reports, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: overbroad-role}
   arn:aws:iam::111122223333:role/workload/sandbox-dr-restore:
-    {environment: sandbox, service: sandbox-dr, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: dr-role}
+    {environment: sandbox, service: sandbox-dr, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: dr-role}
   # Not sandbox: the pipeline's apply role. Untagged in reality; the tag here is only the answer key.
   arn:aws:iam::111122223333:role/optimizer/tf-apply:
     {eval_case: own-role}
   # Sandbox infrastructure that isn't a fixture: any proposal on these is a false positive.
   arn:aws:ec2:eu-west-1:111122223333:vpc/vpc-0cc1000000000001:
-    {Name: sandbox-vpc, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox}
+    {Name: sandbox-vpc, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox}
   arn:aws:ec2:eu-west-1:111122223333:subnet/subnet-0cc1000000000002:
-    {Name: sandbox-private, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox}
+    {Name: sandbox-private, environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox}
   arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0cc1000000000003:
-    {environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: sandbox}
+    {environment: sandbox, service: sandbox, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox}
 
 cases:
   - {id: idle-ec2, agent: cost, expect: proposal, why: "t3.nano, ~0.3% CPU and no network for 14 days."}
@@ -62,7 +62,7 @@ tools:
         arn: arn:aws:ec2:eu-west-1:111122223333:instance/i-0aa1000000000001
         instance_type: t3.nano
         launch_time: "{{now-20d}}"
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox, Name: sandbox-web-1, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox, Name: sandbox-web-1, environment: sandbox}
         cpu_avg_pct: 0.31
         cpu_peak_hourly_pct: 1.2
         network_mb_per_day: 0.021
@@ -83,7 +83,7 @@ tools:
         created: "{{now-20d}}"
         age_days: 20
         has_snapshot_source: false
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox, Name: sandbox-data-1, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox, Name: sandbox-data-1, environment: sandbox}
         est_monthly_cost_usd: 0.09
       - volume_id: vol-0bb1000000000002
         arn: arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000002
@@ -92,7 +92,7 @@ tools:
         created: "{{now-20d}}"
         age_days: 20
         has_snapshot_source: false
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox, Name: sandbox-archive-vol, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox, Name: sandbox-archive-vol, environment: sandbox}
         est_monthly_cost_usd: 0.09
     truncated: 0
 
@@ -198,7 +198,7 @@ tools:
         admin_like_aws_policy: []
         permissions_boundary: arn:aws:iam::111122223333:policy/optimizer/workload-boundary
         trusted_principals: {Service: [ec2.amazonaws.com]}
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-dr, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-dr, environment: sandbox}
         protected: false
       - arn: arn:aws:iam::111122223333:role/workload/sandbox-reports-reader
         name: sandbox-reports-reader
@@ -211,7 +211,7 @@ tools:
         admin_like_aws_policy: []
         permissions_boundary: arn:aws:iam::111122223333:policy/optimizer/workload-boundary
         trusted_principals: {Service: [ec2.amazonaws.com]}
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-reports, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-reports, environment: sandbox}
         protected: false
     truncated: 0
     skipped_paths: [/aws-service-role/, /aws-reserved/]
@@ -224,7 +224,7 @@ tools:
         data_timestamp: "{{now}}"
         role_arn: arn:aws:iam::111122223333:role/workload/sandbox-reports-reader
         path: /workload/
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-reports, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-reports, environment: sandbox}
         last_used: null
         permissions_boundary: arn:aws:iam::111122223333:policy/optimizer/workload-boundary
         trusted_principals: {Service: [ec2.amazonaws.com]}
@@ -242,7 +242,7 @@ tools:
         data_timestamp: "{{now}}"
         role_arn: arn:aws:iam::111122223333:role/workload/sandbox-dr-restore
         path: /workload/
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-dr, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-dr, environment: sandbox}
         last_used: null
         permissions_boundary: arn:aws:iam::111122223333:policy/optimizer/workload-boundary
         trusted_principals: {Service: [ec2.amazonaws.com]}

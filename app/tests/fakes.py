@@ -11,7 +11,7 @@ from optimizer.agents.loop import SUBMIT_TOOL_NAME
 ACCT = "123456789012"
 VOL = f"arn:aws:ec2:eu-west-1:{ACCT}:volume/vol-0abc"
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
-MANAGED_TAGS = {VOL: {"iac_repo": "aws-optimization-agent", "iac_stack": "sandbox", "service": "sandbox"}}
+MANAGED_TAGS = {VOL: {"iac_repo": "aws-optimization-agent", "iac_stack": "terraform/sandbox", "service": "sandbox"}}
 
 
 def fake_tools_server() -> MCPServer:

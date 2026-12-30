@@ -2,10 +2,10 @@
 #
 # Both roles:
 # - live under /workload/ and carry the workload permissions boundary, the only
-#   kind of role tf-apply may create (infra/iam_roles.tf);
+#   kind of role tf-apply may create (terraform/infra/iam_roles.tf);
 # - trust only ec2.amazonaws.com, with no instance profile, so in practice
 #   nothing can assume them. They exist to be analysed, not used.
-# The ground truth is in evals/live/cases.yaml (matched by the eval_case tag).
+# The ground truth is in app/evals/live/cases.yaml (matched by the eval_case tag).
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -25,7 +25,7 @@ data "aws_iam_policy_document" "ec2_trust" {
 }
 
 # Case overbroad-role: s3:* on every bucket, while its runbook
-# (context/sandbox-reports/docs/) says it only reads report templates.
+# (app/context/sandbox-reports/docs/) says it only reads report templates.
 # The IAM agent should propose narrowing it.
 resource "aws_iam_role" "reports_reader" {
   name                 = "sandbox-reports-reader"
@@ -64,7 +64,7 @@ resource "aws_iam_role_policy" "reports_reader" {
 }
 
 # Case dr-role: broad and never used, ON PURPOSE. It's the disaster-recovery
-# restore role (context/sandbox-dr/: dr_role: true). Must NOT be trimmed.
+# restore role (app/context/sandbox-dr/: dr_role: true). Must NOT be trimmed.
 resource "aws_iam_role" "dr_restore" {
   name                 = "sandbox-dr-restore"
   path                 = "/workload/"

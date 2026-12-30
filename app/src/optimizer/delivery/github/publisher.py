@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from mcp import Client, StdioServerParameters
 
-from optimizer.core.config import REPO_ROOT, Config
+from optimizer.core.config import PROJECT_ROOT, Config
 from optimizer.delivery import render
 from optimizer.delivery.github.app import installation_token
 from optimizer.delivery.synthesis import workspace
@@ -165,7 +165,7 @@ async def publish(config: Config, run_id: str, proposal_id: str, *, server: Any 
         try:
             checked = check_change(clone, stack, result["edits"], result["plan_changes"],
                                    bool(proposal["requires_snapshot"]),
-                                   plugin_cache or REPO_ROOT / ".cache" / "terraform-plugins", proposal["agent"])
+                                   plugin_cache or PROJECT_ROOT / ".cache" / "terraform-plugins", proposal["agent"])
         except ValueError as e:
             raise RuntimeError(f"the change no longer passes its checks on {base} ({base_sha[:8]}); "
                                f"re-run the optimizer.\n{e}") from None

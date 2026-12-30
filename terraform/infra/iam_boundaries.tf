@@ -49,7 +49,7 @@ resource "aws_iam_policy" "agent_boundary" {
   policy      = data.aws_iam_policy_document.agent_boundary.json
 }
 
-# --- Boundary for roles that tf-apply creates (sandbox/) --------------------
+# --- Boundary for roles that tf-apply creates (terraform/sandbox/) --------------------
 # tf-apply may only create IAM roles that carry THIS boundary, so a role it
 # creates can never be more powerful than this, and can never touch the
 # optimizer's own identity, the alerts, or the state, audit and ledger buckets.

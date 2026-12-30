@@ -7,7 +7,7 @@
 #   settings     Actions: read-only default token, Actions can't approve PRs,
 #                fork PR workflows need approval for every outside contributor
 #   environment  `production` environment: you must approve, main branch only
-#   secrets      repo + environment secrets, read from AWS / infra/ outputs
+#   secrets      repo + environment secrets, read from AWS / terraform/infra/ outputs
 #                (needs an admin SSO session; values are never printed)
 #   rulesets     protect main (see docs/setup/github-setup.md for what each rule does)
 #   shadow       (agent repo only) the scheduled shadow run, M9: `optimizer-shadow`
@@ -16,9 +16,10 @@
 #                (from your `optimizer keygen` key). Not part of `all`.
 #   all          settings, environment, secrets, rulesets, in that order
 #
-# Needs: gh (logged in as the repo admin), aws, terraform, run from the repo root.
+# Needs: gh (logged in as the repo admin), aws, terraform, uv.
 
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 REPO="${1:?usage: $0 <owner/repo> <step>...}"
 shift
@@ -75,7 +76,7 @@ set_secret() { # name value [environment]
 step_secrets() {
   say "Secrets (values are read from AWS and never printed)"
   local outputs account alert_email=""
-  outputs=$(AWS_PROFILE="$ADMIN_PROFILE" terraform -chdir=infra output -json)
+  outputs=$(AWS_PROFILE="$ADMIN_PROFILE" terraform -chdir=terraform/infra output -json)
   account=$(AWS_PROFILE="$ADMIN_PROFILE" aws sts get-caller-identity --query Account --output text)
 
   set_secret AWS_ACCOUNT_ID "$account"
@@ -83,7 +84,7 @@ step_secrets() {
   set_secret TF_PLAN_ROLE_ARN "$(jq -r .role_arns.value.tf_plan <<<"$outputs")"
   set_secret TF_APPLY_ROLE_ARN "$(jq -r .role_arns.value.tf_apply <<<"$outputs")" production
 
-  # Only this repo plans infra/, which needs the alert email (or the plan would
+  # Only this repo plans terraform/infra/, which needs the alert email (or the plan would
   # show the email subscriptions being deleted). Read it from the live topic.
   if [ "${REPO#*/}" = "aws-optimization-agent" ]; then
     # shellcheck disable=SC2016 # the backticks are JMESPath literals, not shell
@@ -109,14 +110,14 @@ EOF
   fi
 
   local outputs pub
-  outputs=$(AWS_PROFILE="$ADMIN_PROFILE" terraform -chdir=infra output -json)
+  outputs=$(AWS_PROFILE="$ADMIN_PROFILE" terraform -chdir=terraform/infra output -json)
   set_secret AGENT_ROLE_ARN "$(jq -r .role_arns.value.optimizer_agent_read <<<"$outputs")" optimizer-shadow
   # Your key, from your shell (it's in ~/.config/aws-optimizer/anthropic.env). Consider a
   # separate key with a spend limit for scheduled runs.
   set_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}" optimizer-shadow
 
   # The PUBLIC half of `optimizer keygen`'s key: safe to publish, it can only lock.
-  pub=$(uv run --quiet python -c 'from optimizer.ops.seal import load_private, public_pem; print(public_pem(load_private()))')
+  pub=$(uv run --quiet --project app python -c 'from optimizer.ops.seal import load_private, public_pem; print(public_pem(load_private()))')
   printf '%s' "$pub" | gh variable set RESULTS_PUBLIC_KEY --repo "$REPO"
   echo "  set variable RESULTS_PUBLIC_KEY"
 }

@@ -9,7 +9,7 @@ What each tool measures, and from where:
   usual source (Logs Insights) reads log contents, which the agent role is denied on
   purpose (data-plane reads). So cold starts are measured by a CloudWatch Logs metric
   filter that the workload's own Terraform adds to its log group (see
-  sandbox/latency.tf). The agent only ever reads the resulting metric.
+  terraform/sandbox/latency.tf). The agent only ever reads the resulting metric.
 - get_rds_top_waits: Performance Insights DB load grouped by wait event. Never grouped
   by SQL statement: statement text can contain customer data.
 """

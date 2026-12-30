@@ -8,7 +8,7 @@ import json
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from optimizer.agents.loop import SUBMIT_TOOL_NAME
-from optimizer.core.config import REPO_ROOT
+from optimizer.core.config import PROJECT_ROOT
 from optimizer.core.llm import LLM
 from optimizer.observability import monitoring, tracing
 from optimizer.observability.logs import RunLog
@@ -120,7 +120,7 @@ def _load_dashboards_module():
     Returns:
         The loaded module.
     """
-    spec = importlib.util.spec_from_file_location("dashboards", REPO_ROOT / "monitoring" / "grafana" / "generate.py")
+    spec = importlib.util.spec_from_file_location("dashboards", PROJECT_ROOT / "monitoring" / "grafana" / "generate.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -129,7 +129,7 @@ def _load_dashboards_module():
 def test_dashboards_are_generated_and_committed_in_sync():
     mod = _load_dashboards_module()
     for d in (mod.overview(), mod.agents(), mod.latency(), mod.quality()):
-        committed = json.loads((REPO_ROOT / "monitoring" / "grafana" / "dashboards" / f"{d['uid']}.json").read_text())
+        committed = json.loads((PROJECT_ROOT / "monitoring" / "grafana" / "dashboards" / f"{d['uid']}.json").read_text())
         assert committed == json.loads(json.dumps(d)), f"run `uv run python monitoring/grafana/generate.py` ({d['uid']})"
         ids = [p["id"] for p in d["panels"]]
         assert len(ids) == len(set(ids))

@@ -15,7 +15,7 @@ Approvals without a PR aren't entries: they're your backlog and keep being propo
 A suppressed suggestion comes back early if its evidence moved a lot: the saving
 grew cost_change_ratio times, or the P99 it fixes got p99_worse_fraction worse.
 
-Where it lives: one S3 object (infra/ledger.tf). `optimizer ledger sync` (run on
+Where it lives: one S3 object (terraform/infra/ledger.tf). `optimizer ledger sync` (run on
 its own after runs) compiles it locally and uploads it as optimizer-ledger-writer;
 the agent role can read that one object, so scheduled CI runs use it too. Entries
 are structured fields only (no model-written text, no notes) and still reach the

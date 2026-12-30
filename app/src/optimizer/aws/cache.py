@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from optimizer.core.config import REPO_ROOT
+from optimizer.core.config import PROJECT_ROOT
 
 
 
@@ -25,7 +25,7 @@ def cache_dir() -> Path:
     Returns:
         The cache directory path.
     """
-    return Path(os.environ.get("OPTIMIZER_CACHE_DIR") or REPO_ROOT / ".cache")
+    return Path(os.environ.get("OPTIMIZER_CACHE_DIR") or PROJECT_ROOT / ".cache")
 
 
 def cached(namespace: str, key: dict, ttl_seconds: int, fetch: Callable[[], Any],

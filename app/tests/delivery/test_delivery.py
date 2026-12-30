@@ -25,7 +25,7 @@ from optimizer.delivery.synthesis.synthesizer import SUBMIT, Synthesizer, build_
 from optimizer.observability.logs import RunLog
 from fakes import ScriptedClient, block, msg, proposal
 
-TARGETS = {"aws-optimization-agent": ["sandbox"], "other-infra": ["stacks/*"]}
+TARGETS = {"aws-optimization-agent": ["terraform/sandbox"], "other-infra": ["stacks/*"]}
 ACCT = "123456789012"
 needs_tf = pytest.mark.skipif(shutil.which("terraform") is None, reason="terraform not installed")
 
@@ -50,7 +50,7 @@ resource "terraform_data" "web" {
 
 @pytest.fixture
 def repo(tmp_path):
-    """A fake clone with a sandbox stack and an infra/ folder.
+    """A fake clone with a terraform/sandbox stack and a terraform/infra folder.
 
     Args:
         tmp_path: Per-test temp directory.
@@ -59,10 +59,10 @@ def repo(tmp_path):
         The clone's root.
     """
     root = tmp_path / "clone"
-    (root / "sandbox").mkdir(parents=True)
-    (root / "sandbox" / "main.tf").write_text(STACK_TF)
-    (root / "infra").mkdir()
-    (root / "infra" / "iam.tf").write_text('resource "terraform_data" "role" {}\n')
+    (root / "terraform/sandbox").mkdir(parents=True)
+    (root / "terraform/sandbox" / "main.tf").write_text(STACK_TF)
+    (root / "terraform" / "infra").mkdir()
+    (root / "terraform" / "infra" / "iam.tf").write_text('resource "terraform_data" "role" {}\n')
     return root
 
 
@@ -94,20 +94,24 @@ def managed(**over):
     """
     p = proposal(arn=f"arn:aws:ec2:eu-west-1:{ACCT}:volume/vol-0abc")
     p.update(id="cost-r1-001", agent="cost", run_id="r1", service="sandbox",
-             iac_repo="aws-optimization-agent", iac_path="sandbox", expected_plan_addresses=[])
+             iac_repo="aws-optimization-agent", iac_path="terraform/sandbox", expected_plan_addresses=[])
     p.update(over)
     return p
 
 
-REMOVE_DATA = [{"path": "sandbox/main.tf", "old": '    data    = { name = "sandbox-data-1" }\n', "new": ""}]
+REMOVE_DATA = [{"path": "terraform/sandbox/main.tf", "old": '    data    = { name = "sandbox-data-1" }\n', "new": ""}]
 DELETE_DATA = [{"address": 'terraform_data.vol["data"]', "actions": ["delete"]}]
 
 
 # ---- paths (rule 4 in code) ----------------------------------------------------
 
 @pytest.mark.parametrize("repo_name,stack,ok", [
-    ("aws-optimization-agent", "sandbox", True),
-    ("aws-optimization-agent", "infra", False),        # the agent's own roles
+    ("aws-optimization-agent", "terraform/sandbox", True),
+    ("aws-optimization-agent", "terraform/infra", False),   # the agent's own roles
+    ("aws-optimization-agent", "sandbox", False),      # the name before the move to terraform/
+    ("aws-optimization-agent", "infra", False),
+    ("aws-optimization-agent", "terraform", False),    # the parent would include infra
+    ("aws-optimization-agent", "terraform/sandbox/../infra", False),
     ("aws-optimization-agent", ".github", False),
     ("other-infra", "stacks/app", True),
     ("other-infra", ".github/workflows", False),
@@ -125,39 +129,39 @@ def test_check_stack(repo_name, stack, ok):
 
 
 def test_own_repo_rule_beats_config():
-    with pytest.raises(PathRefused, match="only sandbox"):
-        check_stack("aws-optimization-agent", "infra", {"aws-optimization-agent": ["*"]})
+    with pytest.raises(PathRefused, match="only terraform/sandbox"):
+        check_stack("aws-optimization-agent", "terraform/infra", {"aws-optimization-agent": ["*"]})
 
 
 def test_check_file(repo):
-    assert check_file("sandbox/main.tf", "sandbox", repo) == "sandbox/main.tf"
-    for bad in ("infra/iam.tf", "sandbox/../infra/iam.tf", "/etc/passwd", "sandbox/notes.md"):
+    assert check_file("terraform/sandbox/main.tf", "terraform/sandbox", repo) == "terraform/sandbox/main.tf"
+    for bad in ("terraform/infra/iam.tf", "terraform/sandbox/../infra/iam.tf", "/etc/passwd", "terraform/sandbox/notes.md"):
         with pytest.raises(PathRefused):
-            check_file(bad, "sandbox", repo)
-    (repo / "sandbox" / "link.tf").symlink_to(repo / "infra" / "iam.tf")
+            check_file(bad, "terraform/sandbox", repo)
+    (repo / "terraform/sandbox" / "link.tf").symlink_to(repo / "terraform" / "infra" / "iam.tf")
     with pytest.raises(PathRefused, match="symlink"):
-        check_file("sandbox/link.tf", "sandbox", repo)
+        check_file("terraform/sandbox/link.tf", "terraform/sandbox", repo)
 
 
 # ---- edits -----------------------------------------------------------------------
 
 def test_edits_apply_create_and_diff(repo):
-    changed = apply_edits(repo, "sandbox", [
-        Edit("sandbox/main.tf", 'input = "t3.nano"', 'input = "t3.micro"'),
-        Edit("sandbox/new.tf", "", 'resource "terraform_data" "extra" {}\n')])
+    changed = apply_edits(repo, "terraform/sandbox", [
+        Edit("terraform/sandbox/main.tf", 'input = "t3.nano"', 'input = "t3.micro"'),
+        Edit("terraform/sandbox/new.tf", "", 'resource "terraform_data" "extra" {}\n')])
     diff = unified_diff(changed)
     assert '-  input = "t3.nano"' in diff and '+  input = "t3.micro"' in diff and "/dev/null" in diff
 
 
 @pytest.mark.parametrize("edit,match", [
-    (Edit("sandbox/main.tf", "not in the file", "x"), "found 0"),
-    (Edit("sandbox/main.tf", "input", "x"), "found 2"),          # ambiguous
-    (Edit("sandbox/main.tf", "", "x"), "already exists"),
-    (Edit("sandbox/gone.tf", "a", "b"), "doesn't exist"),
+    (Edit("terraform/sandbox/main.tf", "not in the file", "x"), "found 0"),
+    (Edit("terraform/sandbox/main.tf", "input", "x"), "found 2"),          # ambiguous
+    (Edit("terraform/sandbox/main.tf", "", "x"), "already exists"),
+    (Edit("terraform/sandbox/gone.tf", "a", "b"), "doesn't exist"),
 ])
 def test_bad_edits_fail_loudly(repo, edit, match):
     with pytest.raises(EditError, match=match):
-        apply_edits(repo, "sandbox", [edit])
+        apply_edits(repo, "terraform/sandbox", [edit])
 
 
 # ---- checks --------------------------------------------------------------------------
@@ -254,13 +258,13 @@ def test_snapshot_rule_rejects_other_expressions():
 @needs_tf
 def test_check_change_runs_fmt_and_validate(repo, tmp_path):
     cache = tmp_path / "plugins"
-    ok = check_change(repo, "sandbox", [{"path": "sandbox/main.tf", "old": 'input = "t3.nano"',
+    ok = check_change(repo, "terraform/sandbox", [{"path": "terraform/sandbox/main.tf", "old": 'input = "t3.nano"',
                                          "new": 'input    =    "t3.micro"'}],
                       [{"address": "terraform_data.web", "actions": ["update"]}], False, cache)
-    assert 'input = "t3.micro"' in ok.files["sandbox/main.tf"]  # fmt cleaned the spacing
-    assert (repo / "sandbox" / "main.tf").read_text() == STACK_TF  # the clone itself is untouched
+    assert 'input = "t3.micro"' in ok.files["terraform/sandbox/main.tf"]  # fmt cleaned the spacing
+    assert (repo / "terraform/sandbox" / "main.tf").read_text() == STACK_TF  # the clone itself is untouched
     with pytest.raises(ValueError, match="validate"):
-        check_change(repo, "sandbox", [{"path": "sandbox/main.tf", "old": 'input = "t3.nano"',
+        check_change(repo, "terraform/sandbox", [{"path": "terraform/sandbox/main.tf", "old": 'input = "t3.nano"',
                                         "new": "input = local.nope"}],
                      [{"address": "terraform_data.web", "actions": ["update"]}], False, cache)
 
@@ -269,7 +273,7 @@ def test_check_change_runs_fmt_and_validate(repo, tmp_path):
 
 def test_manifest_and_branch_match_the_ci_scope_guard(tmp_path):
     import scope_guard  # ci/scope_guard.py: the manifest must be what CI expects
-    m = render.manifest("cost-r1-001", "sandbox", DELETE_DATA)
+    m = render.manifest("cost-r1-001", "terraform/sandbox", DELETE_DATA)
     path = tmp_path / "m.json"
     path.write_text(json.dumps(m))
     assert scope_guard.load_manifest(path)["changes"][0]["address"] == 'terraform_data.vol["data"]'
@@ -279,7 +283,7 @@ def test_manifest_and_branch_match_the_ci_scope_guard(tmp_path):
 
 def test_pr_text_never_contains_the_account_id():
     p = managed()
-    body = render.pr_body(p, "r1", "sandbox", "aws-optimization-agent", DELETE_DATA, "Removes it.", "diff", ACCT)
+    body = render.pr_body(p, "r1", "terraform/sandbox", "aws-optimization-agent", DELETE_DATA, "Removes it.", "diff", ACCT)
     title = render.pr_title(f"Delete arn:aws:ec2:eu-west-1:{ACCT}:volume/v", p, ACCT)
     assert ACCT not in body and ACCT not in title and "<account>" in body
     for heading in ("## Change", "## Why", "## What you give up", "## Evidence", "## Plan scope"):
@@ -328,7 +332,7 @@ def test_synthesizer_retries_after_failed_checks_then_succeeds(config, repo, tmp
     s, fake = synth_for(config, repo, [submit(**bad), submit(**good)], tmp_path)
     r = asyncio.run(s.synthesize(managed(requires_snapshot=False), {"Name": "sandbox-data-1"}))
     assert r.status == "ok" and r.plan_changes == DELETE_DATA
-    assert "sandbox-data-1" not in r.files["sandbox/main.tf"]
+    assert "sandbox-data-1" not in r.files["terraform/sandbox/main.tf"]
     # The model saw why its first try failed:
     retry_msg = json.dumps(fake.requests[1]["messages"][-1]["content"], default=str)
     assert "no resource" in retry_msg and "ghost" in retry_msg
@@ -340,8 +344,8 @@ def test_synthesizer_retries_after_failed_checks_then_succeeds(config, repo, tmp
 
 def test_synthesizer_refuses_protected_stack_without_calling_the_model(config, repo, tmp_path):
     s, fake = synth_for(config, repo, [], tmp_path)
-    r = asyncio.run(s.synthesize(managed(iac_path="infra"), {}))
-    assert r.status == "refused" and "only sandbox" in r.reason and fake.requests == []
+    r = asyncio.run(s.synthesize(managed(iac_path="terraform/infra"), {}))
+    assert r.status == "refused" and "only terraform/sandbox" in r.reason and fake.requests == []
 
 
 def test_synthesizer_give_up_is_recorded(config, repo, tmp_path):
@@ -352,8 +356,8 @@ def test_synthesizer_give_up_is_recorded(config, repo, tmp_path):
 
 
 def test_synth_prefix_is_byte_identical_between_runs(config):
-    files = {"sandbox/main.tf": STACK_TF}
-    reqs = [build_request(config.models.smart, build_prefix([], build_context("r", "sandbox", files)), "task")
+    files = {"terraform/sandbox/main.tf": STACK_TF}
+    reqs = [build_request(config.models.smart, build_prefix([], build_context("r", "terraform/sandbox", files)), "task")
             for _ in range(2)]
     strip = lambda r: json.dumps({k: r[k] for k in ("tools", "system")} | {"ctx": r["messages"][0]["content"][0]},
                                  sort_keys=True)
@@ -474,7 +478,7 @@ def test_publish_rechecks_and_opens_exactly_one_pr(config, repo, tmp_path):
     assert info["status"] == "opened" and info["url"].endswith("/pull/7")
     assert [c[0] for c in log] == ["list_pull_requests", "create_branch", "push_files", "create_pull_request"]
     pushed = {f["path"]: f["content"] for f in log[2][2]}
-    assert set(pushed) == {"sandbox/main.tf", ".optimizer/manifests/cost-r1-001.json"}
+    assert set(pushed) == {"terraform/sandbox/main.tf", ".optimizer/manifests/cost-r1-001.json"}
     assert log[1][1] == "optimizer/cost-r1-001" and log[3][3] == "main"
     assert all(ACCT not in json.dumps(c) for c in log)
 

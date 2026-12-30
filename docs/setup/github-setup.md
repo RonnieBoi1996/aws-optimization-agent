@@ -32,7 +32,7 @@ What this means in practice:
 
 ### The `required` check
 
-The workflow runs one job per step per stack (`fmt (sandbox)`, `plan (infra)`, ...)
+The workflow runs one job per step per stack (`fmt (terraform/sandbox)`, `plan (terraform/infra)`, ...)
 so you can see exactly which step failed. Those names change with the stacks a PR
 touches, so they can't be listed as required checks one by one. Instead, the
 `required` job waits for all of them and fails if any step failed or was
@@ -57,7 +57,7 @@ AWS credentials, so they can't be planned. It's the only check the ruleset needs
 | `TF_STATE_BUCKET` | repo | `terraform init -backend-config` |
 | `TF_PLAN_ROLE_ARN` | repo | PR plans |
 | `TF_APPLY_ROLE_ARN` | environment `production` | applies |
-| `ALERT_EMAIL` | repo (this repo only) | planning `infra/` without proposing to delete the email subscriptions |
+| `ALERT_EMAIL` | repo (this repo only) | planning `terraform/infra/` without proposing to delete the email subscriptions |
 
 None of these are truly secret (account IDs and role ARNs aren't credentials),
 but storing them as secrets keeps them out of the public repo and masks them in
@@ -67,7 +67,7 @@ short-lived credentials through OIDC.
 ## Environment `optimizer-shadow` (M9)
 
 Used by the scheduled shadow run (`.github/workflows/optimizer-shadow.yml`). The agent
-role's OIDC trust allows exactly this environment (`infra/oidc.tf`).
+role's OIDC trust allows exactly this environment (`terraform/infra/oidc.tf`).
 
 - Deployment branches: `main` only.
 - No required reviewers: a scheduled run can't wait for approval, and the job only ever

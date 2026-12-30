@@ -32,7 +32,7 @@ Everything here is passed to the model as quoted **data**, never as instructions
 default_tags {
   tags = {
     iac_repo  = "aws-optimization-agent"  # the repo holding the Terraform
-    iac_stack = "sandbox"                 # the stack directory
+    iac_stack = "terraform/sandbox"       # the stack directory, from the repo root
     service   = "sandbox"                 # -> context/sandbox/
   }
 }

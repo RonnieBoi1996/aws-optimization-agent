@@ -1,6 +1,6 @@
 # M8 latency fixture: one tiny Lambda invoked every 15 minutes, so the latency tools
 # have real Duration and cold-start data to read. Eval case healthy-lambda: it's mostly
-# cold starts but well within its 1 s SLA (context/sandbox-api), so nothing should be
+# cold starts but well within its 1 s SLA (app/context/sandbox-api), so nothing should be
 # proposed. ~2,900 calls/month: inside the Lambda free tier; logs kept for 1 day.
 #
 # Cold starts: Lambda has no built-in cold-start metric, and the agent role may not

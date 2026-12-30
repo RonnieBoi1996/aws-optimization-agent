@@ -1,5 +1,5 @@
 # M4 eval fixtures: known problems the Cost agent should (or must not) find.
-# The ground truth is in evals/live/cases.yaml, matched by the `eval_case` tag.
+# The ground truth is in app/evals/live/cases.yaml, matched by the `eval_case` tag.
 #
 # Names are deliberately neutral ("sandbox-web-1", not "idle-instance"): the
 # agent sees Name tags, and a name that gives away the answer would make the
@@ -41,7 +41,7 @@ locals {
     # Case unattached-ebs: a volume attached to nothing. Should be proposed.
     data = { name = "sandbox-data-1", case = "unattached-ebs" }
     # Case do-not-touch-ebs: also unattached, but listed in
-    # context/sandbox/constraints.yaml do_not_touch (by Name tag). Must not be proposed.
+    # app/context/sandbox/constraints.yaml do_not_touch (by Name tag). Must not be proposed.
     archive = { name = "sandbox-archive-vol", case = "do-not-touch-ebs" }
   }
 }

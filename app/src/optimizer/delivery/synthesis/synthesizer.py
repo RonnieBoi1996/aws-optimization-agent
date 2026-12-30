@@ -27,7 +27,7 @@ from typing import Any
 from mcp import Client, StdioServerParameters
 
 from optimizer.agents.loop import mcp_tools_to_anthropic, run_tool_loop
-from optimizer.core.config import REPO_ROOT, Config
+from optimizer.core.config import PROJECT_ROOT, Config
 from optimizer.core.llm import LLM, PromptPrefix
 from optimizer.delivery import render
 from optimizer.delivery.synthesis import checks, edits as edits_mod, workspace
@@ -299,7 +299,7 @@ class Synthesizer:
         """
         self.config, self.llm, self.run_id, self.workdir = config, llm, run_id, workdir
         self.docs_server = docs_server  # tests: an in-process server; None = docker (if enabled)
-        self.plugin_cache = plugin_cache or REPO_ROOT / ".cache" / "terraform-plugins"
+        self.plugin_cache = plugin_cache or PROJECT_ROOT / ".cache" / "terraform-plugins"
         self._clones: dict[str, tuple[Path, str]] = {}
 
     def checkout(self, repo: str) -> tuple[Path, str]:

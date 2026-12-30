@@ -1,5 +1,5 @@
 # Ground truth for the sandbox eval (M4). One entry per seeded resource in
-# sandbox/fixtures.tf, matched by the resource's `eval_case` tag.
+# terraform/sandbox/fixtures.tf, matched by the resource's `eval_case` tag.
 #
 #   expect: proposal      the agent should propose a change to it (recall)
 #   expect: no_proposal   proposing anything for it is a false positive

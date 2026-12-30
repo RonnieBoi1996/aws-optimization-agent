@@ -1,4 +1,4 @@
-# Report builder (sandbox/ stack): builds the month-end reports.
+# Report builder (terraform/sandbox/ stack): builds the month-end reports.
 owner: RonnieBoi1996
 criticality: medium
 sla_p99_ms: null

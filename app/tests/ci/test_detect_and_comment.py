@@ -1,16 +1,16 @@
 from detect_stacks import DEFAULT_ALL_STACK_TRIGGERS, discover_stacks, slug, stacks_for_changes
 from pr_comment import MARKER, MAX_BODY, build_plan_comment, fence_safe, step_results, truncate
 
-STACKS = ["infra", "sandbox"]
+STACKS = ["terraform/infra", "terraform/sandbox"]
 
 
 def test_only_changed_stack_selected():
-    assert stacks_for_changes(["sandbox/main.tf", "README.md"], STACKS, "modules",
-                              DEFAULT_ALL_STACK_TRIGGERS) == ["sandbox"]
+    assert stacks_for_changes(["terraform/sandbox/main.tf", "README.md"], STACKS, "modules",
+                              DEFAULT_ALL_STACK_TRIGGERS) == ["terraform/sandbox"]
 
 
 def test_non_terraform_change_selects_nothing():
-    assert stacks_for_changes(["src/optimizer/core/llm.py", "infra/README.md"], STACKS, "modules",
+    assert stacks_for_changes(["app/src/optimizer/core/llm.py", "terraform/infra/README.md"], STACKS, "modules",
                               DEFAULT_ALL_STACK_TRIGGERS) == []
 
 
@@ -47,9 +47,9 @@ def _job(name, conclusion, status="completed"):
 
 
 def test_step_results():
-    jobs = [_job("fmt (sandbox)", "success"), _job("plan (sandbox)", "failure"),
-            _job("tflint (sandbox)", None, status="in_progress")]
-    r = step_results(jobs, "sandbox")
+    jobs = [_job("fmt (terraform/sandbox)", "success"), _job("plan (terraform/sandbox)", "failure"),
+            _job("tflint (terraform/sandbox)", None, status="in_progress")]
+    r = step_results(jobs, "terraform/sandbox")
     assert (r["fmt"], r["plan"], r["tflint"], r["checkov"]) == ("success", "failure", "pending", "missing")
 
 
@@ -62,7 +62,7 @@ def test_truncate_keeps_start_and_summary():
 
 
 def test_comment_stays_under_github_limit_with_huge_plans():
-    stacks = ["infra", "sandbox"]
+    stacks = ["terraform/infra", "terraform/sandbox"]
     plans = {s: "line\n" * 50_000 for s in stacks}
     body = build_plan_comment(stacks, [], plans, {}, "https://run", "abcdef1234")
     assert MARKER in body and len(body) <= MAX_BODY
@@ -82,4 +82,4 @@ def test_mask_replaces_account_id_and_email():
 
 def test_skipped_matrix_job_with_unexpanded_name_counts_as_skipped():
     jobs = [_job("scope-guard (${{ matrix.stack.dir }})", "skipped")]
-    assert step_results(jobs, "sandbox")["scope-guard"] == "skipped"
+    assert step_results(jobs, "terraform/sandbox")["scope-guard"] == "skipped"

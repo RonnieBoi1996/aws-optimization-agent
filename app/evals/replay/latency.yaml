@@ -14,11 +14,11 @@ agents: [cost, latency]
 
 resources:
   arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler:
-    {environment: sandbox, service: sandbox-checkout, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: slow-cold-starts}
+    {environment: sandbox, service: sandbox-checkout, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: slow-cold-starts}
   arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker:
-    {environment: sandbox, service: sandbox-batch, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: oversized-lambda}
+    {environment: sandbox, service: sandbox-batch, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: oversized-lambda}
   arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler:
-    {environment: sandbox, service: sandbox-api, iac_repo: aws-optimization-agent, iac_stack: sandbox, eval_case: healthy-lambda}
+    {environment: sandbox, service: sandbox-api, iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, eval_case: healthy-lambda}
 
 cases:
   - id: slow-cold-starts
@@ -49,7 +49,7 @@ tools:
         resources:
           - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-checkout-handler
             kind: lambda
-            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-checkout, environment: sandbox}
+            tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-checkout, environment: sandbox}
             p99_ms: 140.2
             daily_p99_ms: [131.0, 144.8, 138.1, 141.5, 136.9, 142.2, 139.7]
             requests: 84000
@@ -62,7 +62,7 @@ tools:
         resources:
           - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-batch-worker
             kind: lambda
-            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-batch, environment: sandbox}
+            tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-batch, environment: sandbox}
             p99_ms: 900.4
             daily_p99_ms: [887.1, 905.3, 899.0, 910.2, 894.6, 901.8, 897.5]
             requests: 15000
@@ -75,7 +75,7 @@ tools:
         resources:
           - arn: arn:aws:lambda:eu-west-1:111122223333:function:sandbox-api-handler
             kind: lambda
-            tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-api, environment: sandbox}
+            tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-api, environment: sandbox}
             p99_ms: 8.1
             daily_p99_ms: [7.9, 8.3, 8.0, 7.7, 8.4, 8.1, 7.8]
             requests: 672
@@ -182,7 +182,7 @@ tools:
         performance_risk: Low
         invocations: 30000
         lookback_days: 14
-        tags: {iac_repo: aws-optimization-agent, iac_stack: sandbox, service: sandbox-batch, environment: sandbox}
+        tags: {iac_repo: aws-optimization-agent, iac_stack: terraform/sandbox, service: sandbox-batch, environment: sandbox}
     truncated: 0
     note: "projected_p99_delta_ms assumes P99 changes by the same ratio as Compute Optimizer's projected average duration; it is an estimate. Lower memory = slower, so the delta is positive (P99 gets worse)."
 

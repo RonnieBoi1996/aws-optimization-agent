@@ -8,7 +8,7 @@ import pytest
 
 from optimizer.agents.loop import SUBMIT_TOOL_NAME
 from optimizer.arbitration.gate import CliReviewer, HumanAnswer, QuitForNow, build_brief, is_override
-from optimizer.core.config import REPO_ROOT
+from optimizer.core.config import PROJECT_ROOT
 from optimizer.core.llm import LLM
 from optimizer.evaluation.replay import load_scenario, replay_servers
 from optimizer.observability.logs import RunLog
@@ -16,7 +16,7 @@ from optimizer.agent_orchestration.graph import Runtime
 from optimizer.agent_orchestration.run import drive
 from fakes import block, msg, proposal
 
-BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
+BASELINE = PROJECT_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
 DATA_VOL = "arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000001"
 READER = "arn:aws:iam::111122223333:role/workload/sandbox-reports-reader"
 

@@ -63,45 +63,45 @@ def test_summary_contains_no_attribute_values():
 
 def test_human_pr_passes_with_summary():
     s = summarize(plan(("aws_s3_bucket.b", ["delete"]), ("aws_iam_role.r", ["create"])))
-    r = run_guard(s, "sandbox", head_ref="feature/x", manifest_paths=[])
+    r = run_guard(s, "terraform/sandbox", head_ref="feature/x", manifest_paths=[])
     assert r.ok and r.mode == "human"
-    text = r.markdown("sandbox")
+    text = r.markdown("terraform/sandbox")
     assert "1 to create" in text and "1 to delete" in text and "aws_s3_bucket.b" in text
 
 
 # ---- agent PRs -------------------------------------------------------------
 
 def test_agent_pr_exact_scope_passes(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
     s = summarize(plan(("aws_instance.idle", ["update"])))
-    assert run_guard(s, "sandbox", "optimizer/cost-1", [m]).ok
+    assert run_guard(s, "terraform/sandbox", "optimizer/cost-1", [m]).ok
 
 
 def test_undeclared_address_fails(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
     s = summarize(plan(("aws_instance.idle", ["update"]), ("aws_s3_bucket.other", ["update"])))
-    r = run_guard(s, "sandbox", "optimizer/cost-1", [m])
-    assert not r.ok and "aws_s3_bucket.other" in r.markdown("sandbox")
+    r = run_guard(s, "terraform/sandbox", "optimizer/cost-1", [m])
+    assert not r.ok and "aws_s3_bucket.other" in r.markdown("terraform/sandbox")
 
 
 def test_undeclared_delete_fails(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_ebs_volume.v", "actions": ["update"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_ebs_volume.v", "actions": ["update"]}])
     s = summarize(plan(("aws_ebs_volume.v", ["delete"])))
-    r = run_guard(s, "sandbox", "optimizer/cost-1", [m])
-    assert not r.ok and "delete" in r.markdown("sandbox")
+    r = run_guard(s, "terraform/sandbox", "optimizer/cost-1", [m])
+    assert not r.ok and "delete" in r.markdown("terraform/sandbox")
 
 
 def test_undeclared_replace_fails(tmp_path):
     # Changing instance_type can force a replace; "update" alone must not allow it.
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_instance.big", "actions": ["update"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_instance.big", "actions": ["update"]}])
     s = summarize(plan(("aws_instance.big", ["delete", "create"])))
-    assert not run_guard(s, "sandbox", "optimizer/cost-2", [m]).ok
+    assert not run_guard(s, "terraform/sandbox", "optimizer/cost-2", [m]).ok
 
 
 def test_declared_delete_passes(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_ebs_volume.v", "actions": ["delete"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_ebs_volume.v", "actions": ["delete"]}])
     s = summarize(plan(("aws_ebs_volume.v", ["delete"])))
-    assert run_guard(s, "sandbox", "optimizer/cost-1", [m]).ok
+    assert run_guard(s, "terraform/sandbox", "optimizer/cost-1", [m]).ok
 
 
 def test_manifest_for_other_stack_does_not_cover_this_one(tmp_path):
@@ -112,21 +112,21 @@ def test_manifest_for_other_stack_does_not_cover_this_one(tmp_path):
 
 def test_agent_branch_without_manifest_fails():
     s = summarize(plan(("aws_instance.idle", ["update"])))
-    r = run_guard(s, "sandbox", "optimizer/cost-1", [])
-    assert not r.ok and "no manifest" in r.markdown("sandbox")
+    r = run_guard(s, "terraform/sandbox", "optimizer/cost-1", [])
+    assert not r.ok and "no manifest" in r.markdown("terraform/sandbox")
 
 
 def test_manifest_without_agent_branch_is_still_enforced(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
     s = summarize(plan(("aws_s3_bucket.sneaky", ["delete"])))
-    r = run_guard(s, "sandbox", "some-human-branch", [m])
+    r = run_guard(s, "terraform/sandbox", "some-human-branch", [m])
     assert not r.ok and r.mode == "agent"
 
 
 def test_declared_but_missing_from_plan_warns_only(tmp_path):
-    m = manifest(tmp_path, [{"stack": "sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
-    r = run_guard(summarize(plan()), "sandbox", "optimizer/cost-1", [m])
-    assert r.ok and "not in the plan" in r.markdown("sandbox")
+    m = manifest(tmp_path, [{"stack": "terraform/sandbox", "address": "aws_instance.idle", "actions": ["update"]}])
+    r = run_guard(summarize(plan()), "terraform/sandbox", "optimizer/cost-1", [m])
+    assert r.ok and "not in the plan" in r.markdown("terraform/sandbox")
 
 
 @pytest.mark.parametrize("bad", [

@@ -109,7 +109,7 @@ def proposal(pid="latency-r9-001", arn=FN, kind="resize_up", cost=0.6, p99=1590.
     Returns:
         The Proposal.
     """
-    return Proposal(id=pid, agent=agent, run_id="r9", service="checkout", iac_repo="repo", iac_path="sandbox",
+    return Proposal(id=pid, agent=agent, run_id="r9", service="checkout", iac_repo="repo", iac_path="terraform/sandbox",
                     resource_arn=arn, category=category, change_kind=kind, change_summary="Change memory size",
                     rationale="Cold starts dominate P99.", evidence=[{
                         "metric": "m", "value": 1, "window_start": "2026-11-25T00:00:00Z",

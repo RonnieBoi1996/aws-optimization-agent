@@ -13,11 +13,11 @@ from optimizer.agents.cost import server as cost_server
 from optimizer.agents.iam import server as iam_server
 from optimizer.agents.latency import server as latency_server
 from optimizer.agents.loop import SUBMIT_TOOL_NAME
-from optimizer.core.config import REPO_ROOT
+from optimizer.core.config import PROJECT_ROOT
 from optimizer.evaluation.replay import FAKE_ACCOUNT, ReplayTools, load_scenario, replay_servers, run_scenario, scenario_paths
 from fakes import block, msg, proposal
 
-BASELINE = REPO_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
+BASELINE = PROJECT_ROOT / "evals" / "replay" / "sandbox-baseline.yaml"
 DATA_VOL = "arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000001"
 ARCHIVE_VOL = "arn:aws:ec2:eu-west-1:111122223333:volume/vol-0bb1000000000002"
 READER = "arn:aws:iam::111122223333:role/workload/sandbox-reports-reader"
@@ -28,7 +28,7 @@ def test_committed_scenarios_load_and_use_the_fake_account(path):
     sc = load_scenario(path)
     assert sc.id == path.stem
     assert sc.account_id == FAKE_ACCOUNT  # public repo: never a real account
-    assert (REPO_ROOT / sc.context_dir).is_dir()
+    assert (PROJECT_ROOT / sc.context_dir).is_dir()
     assert "{{" not in json.dumps(sc.tools)  # every time token expanded
     # Every case resolves to a fixture the scorer can see (else it's silently "not_seeded").
     from optimizer.evaluation.replay import inventory
@@ -60,7 +60,7 @@ def test_replay_tools_are_identical_to_live_tools():
 
 
 def test_keyed_replay_falls_back_to_default():
-    tools = ReplayTools(load_scenario(REPO_ROOT / "evals" / "replay" / "latency.yaml"))
+    tools = ReplayTools(load_scenario(PROJECT_ROOT / "evals" / "replay" / "latency.yaml"))
     assert tools.get_p99_by_service(service="sandbox-checkout", days=7)["worst_component_p99_ms"] == 140.2
     assert tools.get_p99_by_service(service="no-such-service", days=7)["resources"] == []
     by_name = tools.get_lambda_cold_starts(function="sandbox-checkout-handler", days=7)

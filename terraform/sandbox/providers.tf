@@ -10,9 +10,9 @@ provider "aws" {
       environment = "sandbox"
       managed_by  = "terraform"
       # How the agents know a resource is managed by Terraform, and where
-      # (context/README.md). Without these it's reported as unmanaged.
+      # (app/context/README.md). Without these it's reported as unmanaged.
       iac_repo  = "aws-optimization-agent"
-      iac_stack = "sandbox"
+      iac_stack = "terraform/sandbox"
       service   = "sandbox"
     }
   }

@@ -3,14 +3,15 @@
 Two layers:
 1. config.yaml `github.targets`: repo (the iac_repo tag) -> stack patterns.
 2. Fixed rules here that config can't loosen:
-   - In the optimizer's own repo, only `sandbox/` is ever editable. infra/
-     holds the agent's own roles, .github/ and ci/ hold the pipeline that
+   - In the optimizer's own repo, only `terraform/sandbox/` is ever editable.
+     terraform/infra/ holds the agent's own roles, .github/ and ci/ hold the pipeline that
      checks its PRs.
    - In every repo, `.github/` (workflows) and `.optimizer/` (manifests, which
      code writes, never the model) are off-limits.
 
 The tag values that pick the repo and stack come from AWS, so they're
-untrusted too: anyone who can tag a resource could point it at infra/. These
+untrusted too: anyone who can tag a resource could point it at
+terraform/infra/. These
 checks are what stops that.
 """
 
@@ -21,7 +22,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 OWN_REPO = "aws-optimization-agent"
-OWN_REPO_STACKS = ("sandbox",)
+OWN_REPO_STACKS = ("terraform/sandbox",)
 NEVER_TOP_LEVEL = (".github", ".optimizer", ".git")
 
 

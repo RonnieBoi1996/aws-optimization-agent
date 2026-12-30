@@ -193,10 +193,10 @@ def test_pipeline_outcomes_count_failures_per_step_for_agent_prs_only():
         if path.endswith("/pulls?state=all&per_page=100"):
             return [{"head": {"ref": "optimizer/cost-1", "sha": "s1"}}, {"head": {"ref": "m8-latency", "sha": "s2"}}]
         assert "s1" in path  # the human PR is never looked at
-        return {"check_runs": [{"name": "plan (sandbox)", "conclusion": "failure"},
-                               {"name": "fmt (sandbox)", "conclusion": "success"},
+        return {"check_runs": [{"name": "plan (terraform/sandbox)", "conclusion": "failure"},
+                               {"name": "fmt (terraform/sandbox)", "conclusion": "success"},
                                {"name": "required", "conclusion": "failure"},
-                               {"name": "tflint (infra)", "conclusion": "skipped"}]}
+                               {"name": "tflint (terraform/infra)", "conclusion": "skipped"}]}
     out = report.pipeline_outcomes(["o/r"], gh=gh)
     assert out == {"prs": 1, "steps": {"fmt": {"runs": 1, "failed": 0}, "plan": {"runs": 1, "failed": 1}}}
 
@@ -219,7 +219,7 @@ def test_public_summary_has_counts_but_no_identifiers(tmp_path):
 
 def test_setup_script_imports_resolve():
     """scripts/github_setup.sh imports optimizer code inline, where a moved module goes unnoticed."""
-    script = Path(__file__).parents[2] / "scripts" / "github_setup.sh"
+    script = Path(__file__).resolve().parents[3] / "scripts" / "github_setup.sh"
     imports = re.findall(r"from (optimizer[\w.]*) import ([\w, ]+)", script.read_text(encoding="utf-8"))
     assert imports
     for module, names in imports:

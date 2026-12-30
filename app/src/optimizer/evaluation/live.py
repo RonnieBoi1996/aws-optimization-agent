@@ -35,9 +35,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from optimizer.core.config import REPO_ROOT
+from optimizer.core.config import PROJECT_ROOT
 
-CASES_FILE = REPO_ROOT / "evals" / "live" / "cases.yaml"
+CASES_FILE = PROJECT_ROOT / "evals" / "live" / "cases.yaml"
 EVAL_TAG = "eval_case"
 SANDBOX_TAG = ("environment", "sandbox")
 

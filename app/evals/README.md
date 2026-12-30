@@ -8,7 +8,7 @@ Two ways to run it:
   when tools or AWS APIs change.
 
 [cases.yaml](live/cases.yaml) is the ground truth for the fixtures seeded by
-[sandbox/fixtures.tf](../sandbox/fixtures.tf) (cost) and [sandbox/iam.tf](../sandbox/iam.tf) (IAM). Each case names a resource by its
+[terraform/sandbox/fixtures.tf](../../terraform/sandbox/fixtures.tf) (cost) and [terraform/sandbox/iam.tf](../../terraform/sandbox/iam.tf) (IAM). Each case names a resource by its
 `eval_case` tag, so no account IDs or resource IDs are committed.
 
 ```bash

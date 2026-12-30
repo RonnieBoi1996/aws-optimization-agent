@@ -60,14 +60,14 @@ features:
 
 # Where the IaC synthesizer (M5) may open PRs. The key is the resource's iac_repo
 # tag; `stacks` lists the directories it may edit there. Anything else is refused.
-# The optimizer's own files (infra/, .github/, ci/, ...) are refused in code too,
+# The optimizer's own files (terraform/infra/, .github/, ci/, ...) are refused in code too,
 # whatever this says (src/optimizer/delivery/synthesis/paths.py).
 github:
   owner: RonnieBoi1996
   base_branch: main
   targets:
     aws-optimization-agent:
-      stacks: ["sandbox"]
+      stacks: ["terraform/sandbox"]
   # Official GitHub MCP server v2.1.0, pinned by digest. Started per PR with only
   # the tools the publisher uses (no merge tool exists in that process).
   mcp_image: ghcr.io/github/github-mcp-server@sha256:f6056fc10bfffcc8c81a6417a2e9ca12808647e8dd6049642a4feaadee0e0f8a

@@ -28,12 +28,12 @@ from typing import Any, Iterator
 
 import yaml
 
-from optimizer.core.config import REPO_ROOT, Config
+from optimizer.core.config import PROJECT_ROOT, Config
 
 log = logging.getLogger(__name__)
 
 ENV_FILE = Path.home() / ".config" / "aws-optimizer" / "monitoring.env"
-COMPOSE = REPO_ROOT / "monitoring" / "docker-compose.yml"
+COMPOSE = PROJECT_ROOT / "monitoring" / "docker-compose.yml"
 PG_DSN = "host=127.0.0.1 port=5433 dbname=optimizer user=optimizer connect_timeout=2"
 OTLP_URL = "http://127.0.0.1:4318/v1/traces"
 

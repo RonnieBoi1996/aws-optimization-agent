@@ -72,7 +72,7 @@ locals {
     ],
     [
       # Latency agent. Cold starts come from a log metric filter the workload's own
-      # Terraform adds (sandbox/latency.tf), read with cloudwatch:GetMetricStatistics
+      # Terraform adds (terraform/sandbox/latency.tf), read with cloudwatch:GetMetricStatistics
       # above. Logs Insights stays denied: it reads log contents (decided in M8).
       "lambda:GetFunctionConfiguration",
       "lambda:ListFunctions",
@@ -210,9 +210,9 @@ resource "aws_iam_role_policy" "tf_plan" {
 
 # =============================================================================
 # tf-apply: GitHub Actions on push to main, `production` environment only.
-# Applies sandbox/. It can NOT apply infra/ (this stack): it is
+# Applies terraform/sandbox/. It can NOT apply terraform/infra/ (this stack): it is
 # denied every write to /optimizer/, so it can never widen its own permissions.
-# infra/ is applied by you, with your admin profile.
+# terraform/infra/ is applied by you, with your admin profile.
 # =============================================================================
 
 data "aws_iam_policy_document" "tf_apply" {
@@ -351,7 +351,7 @@ data "aws_iam_policy_document" "tf_apply" {
   }
 
   statement {
-    # infra/ is applied by a human only; CI must not rewrite its state either.
+    # terraform/infra/ is applied by a human only; CI must not rewrite its state either.
     sid       = "DenyWritingBootstrapState"
     effect    = "Deny"
     actions   = ["s3:PutObject", "s3:DeleteObject"]

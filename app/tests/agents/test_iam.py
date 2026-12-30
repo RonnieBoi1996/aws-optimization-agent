@@ -255,7 +255,7 @@ def test_graph_runs_cost_and_iam_in_parallel(config, tmp_path):
                 A ListRoleTags-shaped response.
             """
             return {"Tags": [{"Key": "service", "Value": "sandbox-reports"}, {"Key": "iac_repo", "Value": "aws-optimization-agent"},
-                             {"Key": "iac_stack", "Value": "sandbox"}]}
+                             {"Key": "iac_stack", "Value": "terraform/sandbox"}]}
 
     run_log = RunLog(tmp_path / "runs", "r1")
     rt = Runtime(config=config, llm=LLM(config, run_log=run_log, client=RoutingClient()), run_log=run_log,
@@ -265,6 +265,6 @@ def test_graph_runs_cost_and_iam_in_parallel(config, tmp_path):
 
     by_agent = {p["agent"]: p for p in final["proposals"]}
     assert set(by_agent) == {"cost", "iam"}
-    assert by_agent["iam"]["service"] == "sandbox-reports" and by_agent["iam"]["iac_path"] == "sandbox"
+    assert by_agent["iam"]["service"] == "sandbox-reports" and by_agent["iam"]["iac_path"] == "terraform/sandbox"
     assert final["agent_stop"] == "cost: submitted, iam: submitted"
     assert set(rt.llm.usage.as_dict()) == {"cost", "iam"}  # usage is tracked per agent

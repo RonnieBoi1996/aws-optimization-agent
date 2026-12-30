@@ -166,7 +166,7 @@ def test_validate_sorts_managed_unmanaged_and_rejected(tmp_path):
 
     assert [p.resource_arn for p in props] == [VOL]
     assert (props[0].service, props[0].iac_repo, props[0].iac_path, props[0].id) == (
-        "sandbox", "aws-optimization-agent", "sandbox", "cost-r1-001")
+        "sandbox", "aws-optimization-agent", "terraform/sandbox", "cost-r1-001")
     assert [u.resource_arn for u in unmanaged] == [other] and unmanaged[0].service == "_default"
     reasons = " | ".join(r.reason for r in rejected)
     for expected in ("not found", "protected (R1)", "schema", "duplicate", "future"):
@@ -204,7 +204,7 @@ def test_graph_end_to_end_writes_outputs(config, tmp_path, monkeypatch):
 
     assert len(final["proposals"]) == 1 and final["agent_stop"] == "cost: submitted"
     out = tmp_path / "out" / "r1"
-    assert json.loads((out / "proposals.json").read_text())[0]["iac_path"] == "sandbox"
+    assert json.loads((out / "proposals.json").read_text())[0]["iac_path"] == "terraform/sandbox"
     summary = (out / "summary.md").read_text()
     assert "-$0.88/mo" in summary and "Snapshot first" in summary
     kinds = [json.loads(line)["kind"] for line in run_log.path.read_text().splitlines()]

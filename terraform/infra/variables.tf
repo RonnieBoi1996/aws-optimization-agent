@@ -35,7 +35,7 @@ variable "agent_repo_id" {
 }
 
 variable "agent_repo" {
-  description = "This repo (agent code + infra/ + sandbox/)."
+  description = "This repo (agent code + terraform/infra/ + terraform/sandbox/)."
   type        = string
   default     = "aws-optimization-agent"
 }
