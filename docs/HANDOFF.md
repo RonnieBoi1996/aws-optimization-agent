@@ -1,7 +1,7 @@
 # Handoff: AWS optimization agent
 
 State as of **2026-12-30**, `main` at `f995790` (PR #28). No PRs are open. 229 tests pass.
-Read this first, then [README.md](../README.md). Planned work is in [IMPROVEMENTS.md](IMPROVEMENTS.md).
+Read this first, then [README.md](../README.md).
 
 ## 1. What this is
 
