@@ -29,7 +29,7 @@ env:
   TFLINT_VERSION: "v0.66.0"
   CHECKOV_VERSION: "3.4.11"
   AWS_REGION: eu-west-1
-  # --- repo-specific settings (infra-live's copy differs only here) ---
+  # --- repo-specific settings ---
   STACK_ARGS: "--stack-dirs infra sandbox"
   STATE_KEY_PREFIX: ""
 
@@ -252,7 +252,7 @@ jobs:
             ${{ runner.temp }}/plan-summary.json
           retention-days: 1
           if-no-files-found: ignore
-
+    
   scope-guard:
     name: scope-guard (${{ matrix.stack.dir }})
     needs: [detect, plan]

@@ -8,7 +8,7 @@ locals {
   # Everything that defines the optimizer's own identity lives under this IAM
   # path. tf-apply and the workload boundary deny writes to it (rule 4).
   protected_path = "/optimizer/"
-  # Roles/policies that infra-live creates must live under this path.
+  # Roles/policies that tf-apply creates (sandbox/) must live under this path.
   workload_path = "/workload/"
 
   iam_arn_prefix = "arn:${local.partition}:iam::${local.account_id}"
@@ -33,7 +33,6 @@ locals {
   # The numeric IDs never change, so a deleted-and-recreated repo with the same
   # name can't reuse these trust policies.
   agent_repo_sub = "repo:${var.github_owner}@${var.github_owner_id}/${var.agent_repo}@${var.agent_repo_id}"
-  infra_repo_sub = "repo:${var.github_owner}@${var.github_owner_id}/${var.infra_repo}@${var.infra_repo_id}"
 
   # Data-plane reads: they return the *contents* of customer data, not its
   # configuration. Denied for the read-only roles even if a later policy allows them.

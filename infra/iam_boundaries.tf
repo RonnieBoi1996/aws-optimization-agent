@@ -49,10 +49,10 @@ resource "aws_iam_policy" "agent_boundary" {
   policy      = data.aws_iam_policy_document.agent_boundary.json
 }
 
-# --- Boundary for roles that tf-apply creates in infra-live ------------------
+# --- Boundary for roles that tf-apply creates (sandbox/) --------------------
 # tf-apply may only create IAM roles that carry THIS boundary, so a role it
 # creates can never be more powerful than this, and can never touch the
-# optimizer's own identity, the alerts, or the state bucket.
+# optimizer's own identity, the alerts, or the state, audit and ledger buckets.
 
 data "aws_iam_policy_document" "workload_boundary" {
   # checkov:skip=CKV_AWS_107:A boundary is a ceiling, not a grant. Workload roles still need their own narrow policies.
@@ -91,7 +91,7 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
 
   statement {
-    sid     = "DenyTouchingStateAndAuditBuckets"
+    sid     = "DenyTouchingStateAuditAndLedgerBuckets"
     effect  = "Deny"
     actions = ["s3:*"]
     resources = [
@@ -99,6 +99,8 @@ data "aws_iam_policy_document" "workload_boundary" {
       "arn:${local.partition}:s3:::${local.state_bucket_name}/*",
       "arn:${local.partition}:s3:::${local.cloudtrail_bucket_name}",
       "arn:${local.partition}:s3:::${local.cloudtrail_bucket_name}/*",
+      "arn:${local.partition}:s3:::${local.ledger_bucket_name}",
+      "arn:${local.partition}:s3:::${local.ledger_bucket_name}/*",
     ]
   }
 

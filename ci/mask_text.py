@@ -18,12 +18,29 @@ from pathlib import Path
 
 def mask(text: str, values: list[str]) -> str:
     # Longest first, so a value that contains another one is masked whole.
+    """Replace each secret value (4+ characters) in text with ***.
+
+    Args:
+        text: Text to mask.
+        values: Values to hide.
+
+    Returns:
+        The masked text.
+    """
     for v in sorted((v for v in values if len(v) >= 4), key=len, reverse=True):
         text = text.replace(v, "***")
     return text
 
 
 def main(argv: list[str]) -> int:
+    """Mask the values from $MASK_VALUES in each given file, in place.
+
+    Args:
+        argv: File paths (missing files are skipped).
+
+    Returns:
+        Exit code (0).
+    """
     values = [v.strip() for v in os.environ.get("MASK_VALUES", "").splitlines() if v.strip()]
     for name in argv:
         path = Path(name)

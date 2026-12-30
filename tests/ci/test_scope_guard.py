@@ -7,12 +7,30 @@ from scope_guard import load_manifest, run_guard, ManifestError
 
 
 def plan(*changes):
-    """Build a minimal `terraform show -json` document."""
+    """Build a minimal `terraform show -json` document.
+
+    Args:
+        *changes: (address, actions) pairs.
+
+    Returns:
+        The plan dict.
+    """
     return {"resource_changes": [
         {"address": a, "mode": "managed", "change": {"actions": acts}} for a, acts in changes]}
 
 
 def manifest(tmp_path, changes, name="p1", **extra):
+    """Write a change manifest file.
+
+    Args:
+        tmp_path: Directory to write to.
+        changes: Manifest changes.
+        name: Proposal ID (also the file name).
+        **extra: Extra top-level fields.
+
+    Returns:
+        The manifest path.
+    """
     data = {"version": 1, "proposal_id": name, "changes": changes, **extra}
     p = tmp_path / f"{name}.json"
     p.write_text(json.dumps(data))

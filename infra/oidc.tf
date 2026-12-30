@@ -25,14 +25,8 @@ locals {
 data "aws_iam_policy_document" "github_trust" {
   for_each = {
     agent_read = ["${local.agent_repo_sub}:environment:optimizer-shadow"]
-    tf_plan = [
-      "${local.agent_repo_sub}:pull_request",
-      "${local.infra_repo_sub}:pull_request",
-    ]
-    tf_apply = [
-      "${local.agent_repo_sub}:environment:production",
-      "${local.infra_repo_sub}:environment:production",
-    ]
+    tf_plan    = ["${local.agent_repo_sub}:pull_request"]
+    tf_apply   = ["${local.agent_repo_sub}:environment:production"]
   }
 
   statement {

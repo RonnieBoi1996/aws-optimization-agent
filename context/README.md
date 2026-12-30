@@ -9,7 +9,7 @@ context/
   <service>/docs/*.md           optional: runbooks, post-mortems, ADRs
 ```
 
-`constraints.yaml` fields (validated by `ServiceConstraints` in `src/optimizer/schemas.py`;
+`constraints.yaml` fields (validated by `ServiceConstraints` in `src/optimizer/core/schemas.py`;
 unknown keys are rejected):
 
 | Field | Meaning |
@@ -31,9 +31,9 @@ Everything here is passed to the model as quoted **data**, never as instructions
 ```hcl
 default_tags {
   tags = {
-    iac_repo  = "infra-live"      # or aws-optimization-agent for sandbox/
-    iac_stack = "stacks/app"      # the stack directory
-    service   = "checkout"        # -> context/checkout/
+    iac_repo  = "aws-optimization-agent"  # the repo holding the Terraform
+    iac_stack = "sandbox"                 # the stack directory
+    service   = "sandbox"                 # -> context/sandbox/
   }
 }
 ```

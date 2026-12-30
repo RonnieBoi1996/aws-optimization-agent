@@ -5,7 +5,7 @@
 #   kind of role tf-apply may create (infra/iam_roles.tf);
 # - trust only ec2.amazonaws.com, with no instance profile, so in practice
 #   nothing can assume them. They exist to be analysed, not used.
-# The ground truth is in evals/cases.yaml (matched by the eval_case tag).
+# The ground truth is in evals/live/cases.yaml (matched by the eval_case tag).
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}

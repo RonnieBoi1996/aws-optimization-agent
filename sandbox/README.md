@@ -39,7 +39,7 @@ they need weeks of Compute Optimizer data and real traffic that a sandbox can't 
 Both are under `/workload/` with the workload boundary, and trust only EC2 with no
 instance profile, so nothing can assume them.
 
-The ground truth is in [evals/cases.yaml](../evals/cases.yaml). The names are neutral
+The ground truth is in [evals/live/cases.yaml](../evals/live/cases.yaml). The names are neutral
 on purpose: the agent sees Name tags, so a name like "idle-instance" would give
 the answer away.
 

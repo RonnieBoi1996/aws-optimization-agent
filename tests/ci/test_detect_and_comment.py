@@ -10,7 +10,7 @@ def test_only_changed_stack_selected():
 
 
 def test_non_terraform_change_selects_nothing():
-    assert stacks_for_changes(["src/optimizer/llm.py", "infra/README.md"], STACKS, "modules",
+    assert stacks_for_changes(["src/optimizer/core/llm.py", "infra/README.md"], STACKS, "modules",
                               DEFAULT_ALL_STACK_TRIGGERS) == []
 
 
@@ -33,6 +33,16 @@ def test_stack_root_discovery(tmp_path):
 
 
 def _job(name, conclusion, status="completed"):
+    """Build an Actions job record.
+
+    Args:
+        name: Job name.
+        conclusion: Job conclusion.
+        status: Job status.
+
+    Returns:
+        The job dict.
+    """
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
